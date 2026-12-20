@@ -145,7 +145,10 @@ type mathBlockData struct {
 	closed bool
 }
 
-var mathBlockInfoKey = parser.NewContextKey()
+var (
+	mathBlockInfoKey = parser.NewContextKey()
+	mathFence        = []byte("$$")
+)
 
 func (b *mathBlockParser) Trigger() []byte {
 	return nil
@@ -169,7 +172,7 @@ func (b *mathBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.Co
 		return nil, parser.NoChildren
 	}
 	rest := line[pos:]
-	if !bytes.HasPrefix(rest, []byte("$$")) {
+	if !bytes.HasPrefix(rest, mathFence) {
 		return nil, parser.NoChildren
 	}
 
@@ -178,7 +181,7 @@ func (b *mathBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.Co
 	trimmedRight := bytes.TrimRight(rest[2:], " \t\r\n")
 
 	// Single-line block: `$$\frac{a}{b}$$` (with optional leading/trailing spaces)
-	if len(trimmedRight) >= 2 && bytes.HasSuffix(trimmedRight, []byte("$$")) {
+	if len(trimmedRight) >= 2 && bytes.HasSuffix(trimmedRight, mathFence) {
 		content := trimmedRight[:len(trimmedRight)-2]
 		node.Content = bytes.TrimSpace(content)
 		reader.AdvanceToEOL()
@@ -204,17 +207,18 @@ func (b *mathBlockParser) Continue(node ast.Node, reader text.Reader, pc parser.
 	line, _ := reader.PeekLine()
 	trimmedRight := bytes.TrimRight(line, " \t\r\n")
 	trimmed := bytes.TrimSpace(line)
-	if bytes.Equal(trimmed, []byte("$$")) || bytes.HasSuffix(trimmedRight, []byte("$$")) {
+	mb := node.(*MathBlock)
+	appendContent := func(chunk []byte) {
+		if len(mb.Content) > 0 {
+			mb.Content = append(mb.Content, '\n')
+		}
+		mb.Content = append(mb.Content, chunk...)
+	}
+	if bytes.HasSuffix(trimmedRight, mathFence) {
 		reader.AdvanceToEOL()
-		mb := node.(*MathBlock)
-		if !bytes.Equal(trimmed, []byte("$$")) {
-			content := trimmedRight[:len(trimmedRight)-2]
-			trimmedContent := bytes.TrimSpace(content)
-			if len(trimmedContent) > 0 {
-				if len(mb.Content) > 0 {
-					mb.Content = append(mb.Content, '\n')
-				}
-				mb.Content = append(mb.Content, trimmedContent...)
+		if !bytes.Equal(trimmed, mathFence) {
+			if tc := bytes.TrimSpace(trimmedRight[:len(trimmedRight)-len(mathFence)]); len(tc) > 0 {
+				appendContent(tc)
 			}
 		}
 		if data != nil {
@@ -223,12 +227,7 @@ func (b *mathBlockParser) Continue(node ast.Node, reader text.Reader, pc parser.
 		return parser.Close
 	}
 	reader.AdvanceToEOL()
-	mb := node.(*MathBlock)
-	lineContent := bytes.TrimRight(line, "\r\n")
-	if len(mb.Content) > 0 {
-		mb.Content = append(mb.Content, '\n')
-	}
-	mb.Content = append(mb.Content, lineContent...)
+	appendContent(bytes.TrimRight(line, "\r\n"))
 	return parser.Continue | parser.NoChildren
 }
 

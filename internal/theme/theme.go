@@ -11,15 +11,26 @@ import (
 //go:embed assets/theme/*.css
 var cssFS embed.FS
 
-var baseCSS []byte
+var (
+	baseCSS     string
+	themeTokens map[string]string
+)
 
-func init() {
-	b, err := cssFS.ReadFile("assets/theme/base.css")
+func mustRead(path string) string {
+	b, err := cssFS.ReadFile(path)
 	if err != nil {
-		// Programmer error: base.css is embedded at build time.
+		// Programmer error: theme stylesheets are embedded at build time.
 		panic(err)
 	}
-	baseCSS = b
+	return string(b)
+}
+
+func init() {
+	baseCSS = mustRead("assets/theme/base.css")
+	themeTokens = map[string]string{
+		"light": mustRead("assets/theme/tokens-light.css"),
+		"dark":  mustRead("assets/theme/tokens-dark.css"),
+	}
 }
 
 // ThemeCSS returns the composed stylesheet for the given theme and preview
@@ -28,16 +39,20 @@ func init() {
 // always appended as fallback.
 func ThemeCSS(themeName string, previewFont string) (string, error) {
 	themeName = strings.ToLower(strings.TrimSpace(themeName))
-	if themeName != "light" && themeName != "dark" {
+	tokens, ok := themeTokens[themeName]
+	if !ok {
 		return "", fmt.Errorf("theme: unknown theme %q", themeName)
 	}
-	previewFont = strings.TrimSpace(previewFont)
-	tokens, err := cssFS.ReadFile("assets/theme/tokens-" + themeName + ".css")
-	if err != nil {
-		return "", err
-	}
-	fontDecl := cssFontDecl(previewFont)
-	return fmt.Sprintf("%s\n%s\n%s\n", tokens, fontDecl, baseCSS), nil
+	fontDecl := cssFontDecl(strings.TrimSpace(previewFont))
+	var b strings.Builder
+	b.Grow(len(tokens) + len(fontDecl) + len(baseCSS) + 3)
+	b.WriteString(tokens)
+	b.WriteByte('\n')
+	b.WriteString(fontDecl)
+	b.WriteByte('\n')
+	b.WriteString(baseCSS)
+	b.WriteByte('\n')
+	return b.String(), nil
 }
 
 // cssFontDecl renders the --preview-font variable. It is a second line of

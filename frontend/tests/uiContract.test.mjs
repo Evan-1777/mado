@@ -65,8 +65,12 @@ has(client, 'open-file', 'open-file event name');
 // of the contract and no method is exempt.
 const generatedMethods = [...client.matchAll(/^  ([a-zA-Z]+)\(/gm)].map((m) => m[1]);
 if (generatedMethods.length < 20) fail('generated client: expected the full App surface, got ' + generatedMethods.length);
+has(bridge, '...App,', 'bridge delegates generated App surface');
+const browserHostBlock = bridge.slice(bridge.indexOf('const browserHost'));
 for (const method of generatedMethods) {
-  if (!bridge.includes('App.' + method)) fail('bridge is missing App.' + method);
+  if (!new RegExp('\\b' + method + '\\s*:').test(browserHostBlock)) {
+    fail('browserHost is missing ' + method);
+  }
 }
 has(bridge, "import { isMyGo, currentWindow, onFileDrop } from 'mygo-runtime';", 'bridge imports the runtime');
 has(bridge, 'events.requestClose.on', 'bridge subscribes to request-close');
@@ -159,7 +163,7 @@ has(goMain, 'HideWindowButtons: true', 'the page draws its own window controls')
 has(goMain, 'mygo.Bind(app)', 'service binding');
 has(goMain, 'OnOpenFile', 'file association open handler');
 has(main, 'host.showWindow()', 'window revealed when the interface is ready');
-if (main.indexOf('s.WindowMaximized === true') > main.indexOf('void host.showWindow()')) {
+if (main.indexOf('s.windowMaximized === true') > main.indexOf('void host.showWindow()')) {
   fail('maximised start state must be applied before the window reveal');
 }
 has(main, 'void host.showWindow();', 'window reveal after the ready gate');
@@ -243,7 +247,7 @@ for (const value of ['value="cancel"', 'value="no"', 'value="yes"', 'value="expo
   has(html, 'type="submit" ' + value, 'dialog submitter value ' + value);
 }
 has(html, 'class="md3-dialog-actions"', 'dialog action row');
-hasRule(style, '#close-dialog,', 'margin: auto', 'dialog centering');
+hasRule(style, '.md3-dialog', 'margin: auto', 'dialog centering');
 for (const id of ['set-theme-dark', 'set-theme-light', 'set-wrap', 'set-math', 'set-preview-font', 'export-theme-seg', 'export-margin-seg']) {
   has(html, 'id="' + id + '"', 'settings or export control ' + id);
 }
@@ -253,7 +257,7 @@ has(html, 'maxlength="100"', 'preview font limit');
 has(html, 'lang="zh-CN"', 'document language');
 has(html, 'data-theme="dark"', 'root default theme');
 has(html, 'href="./app.css"', 'stylesheet asset path');
-has(html, '<script src="./app.js"></script>', 'synchronous bundle tag');
+has(html, '<script type="module" src="./app.js"></script>', 'ESM bundle tag');
 hasNot(html, '<header class="titlebar"', 'pre-bundle shell retired');
 hasNot(html, 'rel="preload"', 'bundle preload retired');
 
@@ -286,7 +290,7 @@ if (actionPositions.some((position, index) => position < 0 || (index > 0 && posi
   fail('app bar actions: expected new, open, theme, save, export, settings order');
 }
 for (const glyph of ['ICON_DRAWER_OPEN', 'ICON_DRAWER_CLOSE', 'ICON_NEW', 'ICON_OPEN', 'ICON_THEME', 'ICON_SAVE',
-  'ICON_EXPORT', 'ICON_SETTINGS', 'ICON_CHECK', 'ICON_EXPAND_MORE', 'ICON_CHEVRON_RIGHT', 'ICON_CLOSE',
+  'ICON_EXPORT', 'ICON_SETTINGS', 'ICON_CHECK', 'ICON_EXPAND_MORE', 'ICON_CHEVRON_RIGHT',
   'ICON_MINIMIZE', 'ICON_MAXIMIZE', 'ICON_RESTORE', 'ICON_WIN_CLOSE']) {
   has(icons, 'export const ' + glyph, 'icon ' + glyph);
 }
@@ -353,5 +357,11 @@ if (!/setAttribute\('aria-label'/.test(tocView)) fail('toc aria-label is never u
 has(preview, 'decodeURIComponent', 'anchor fragment decoding');
 has(preview, 'preventDefault()', 'anchor navigation interception');
 
+has(preview, "import('katex')", 'lazy dynamic KaTeX import');
+hasNot(preview, "import katex from 'katex'", 'static KaTeX import retired');
+has(preview, 'root.nodeType === 9', 'cross-realm iframe document check');
+has(main, 'if (!isPreviewVisible()) {', 'hidden preview skips eager edits');
+has(main, 'if (isPreviewVisible()) void refreshPreview();', 'hidden preview skips eager setting refreshes');
+has(tocView, 'pendingMarkdown', 'collapsed TOC defers markdown parsing');
 if (failures > 0) process.exit(1);
 console.log('ui contract self-check: OK');

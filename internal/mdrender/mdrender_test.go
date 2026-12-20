@@ -1,8 +1,11 @@
 package mdrender
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -379,6 +382,66 @@ func TestRenderMathInlineDoubleDollar(t *testing.T) {
 	want := `<span class="math-inline" data-tex="E = mc^2">E = mc^2</span>`
 	if !contains(out, want) {
 		t.Fatalf("inline double dollar missing %q in %q", want, out)
+	}
+}
+
+const benchDoc = "# 性能基准文档\n\n" +
+	"这是一个包含标题、表格、代码块与公式的中等长度 Markdown 文档，用于测量 `Render` 的吞吐与内存分配。\n\n" +
+	"| 模块 | 复杂度 | 状态 |\n| --- | --- | --- |\n| mdrender | O(N) | ok |\n| theme | O(1) | ok |\n\n" +
+	"```go\npackage main\n\nfunc add(a, b int) int {\n\treturn a + b\n}\n```\n\n" +
+	"行内公式 $E = mc^2$ 与块级公式：\n\n$$\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n$$\n\n" +
+	"## 小节说明\n\n- [x] 已完成\n- [ ] 待验证\n\n"
+
+func BenchmarkRender(b *testing.B) {
+	src := strings.Repeat(benchDoc, 8)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := Render(src, true); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSanitizeHTML(b *testing.B) {
+	out, err := Render(strings.Repeat(benchDoc, 8), true)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = sanitizeHTML(out)
+	}
+}
+
+func TestRenderConcurrent(t *testing.T) {
+	const workers = 8
+	const iters = 25
+	errs := make(chan error, workers*iters)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < iters; i++ {
+				out, err := Render(benchDoc, i%2 == 0)
+				if err != nil {
+					errs <- err
+					continue
+				}
+				if !contains(out, "性能基准文档") || !contains(out, "chroma") {
+					errs <- errors.New("concurrent render output missing expected content")
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent render error: %v", err)
+		}
 	}
 }
 

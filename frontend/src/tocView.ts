@@ -18,41 +18,49 @@ export interface TocView {
 export function createTocView(shell: AppShell, onJump: (node: TocNode) => void): TocView {
   const { tocSidebar, tocTree, tocEmpty, tocCollapse, tocSplitter, tocToggleAll } = shell;
 
-  const style = getComputedStyle(document.documentElement);
-  const readPx = (name: string, fallback: number) => Number.parseInt(style.getPropertyValue(name), 10) || fallback;
-  const TOKEN_WIDTH = readPx('--toc-w', 256);
-  const MIN_WIDTH = readPx('--toc-w-min', 160);
-  const MAX_WIDTH = readPx('--toc-w-max', 420);
-
+  let widthBounds: { min: number; max: number } | null = null;
   let roots: TocNode[] = [];
   let nodeById = new Map<number, TocNode>();
   let lastSignature = '';
+  let pendingMarkdown: string | null = null;
   let dirty = false;
-  let width = TOKEN_WIDTH;
+  let width: number | null = null;
+
+  function ensureWidthBounds(): { min: number; max: number } {
+    if (!widthBounds) {
+      const style = getComputedStyle(document.documentElement);
+      const readPx = (name: string, fallback: number) => Number.parseInt(style.getPropertyValue(name), 10) || fallback;
+      widthBounds = {
+        min: readPx('--toc-w-min', 160),
+        max: readPx('--toc-w-max', 420),
+      };
+      width = readPx('--toc-w', 256);
+    }
+    return widthBounds;
+  }
 
   function isDrawerVisible(): boolean {
     return !tocSidebar.classList.contains('collapsed');
   }
 
   function setWidth(next: number): void {
-    width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, next));
+    const bounds = ensureWidthBounds();
+    width = Math.min(bounds.max, Math.max(bounds.min, next));
     tocSidebar.style.flexBasis = `${width}px`;
     tocSplitter.setAttribute('aria-valuenow', String(width));
     tocSplitter.setAttribute('aria-valuetext', `${width} 像素`);
   }
 
-  const parentNodes = (): TocNode[] => flattenToc(roots).filter((n) => n.children.length > 0);
-
-  function updateToggleAll(): void {
-    const parents = parentNodes();
-    if (parents.length === 0) {
+  function updateToggleAll(all: TocNode[]): void {
+    const hasParents = all.some((n) => n.children.length > 0);
+    if (!hasParents) {
       tocToggleAll.disabled = true;
       tocToggleAll.textContent = '全部收起';
       tocToggleAll.title = '全部收起';
       return;
     }
     tocToggleAll.disabled = false;
-    const expanded = parents.some((n) => n.expanded);
+    const expanded = all.some((n) => n.children.length > 0 && n.expanded);
     tocToggleAll.textContent = expanded ? '全部收起' : '全部展开';
     tocToggleAll.title = expanded ? '全部收起' : '全部展开';
   }
@@ -98,12 +106,36 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     tocTree.innerHTML = '';
     const all = flattenToc(roots);
     tocEmpty.hidden = all.length > 0;
-    updateToggleAll();
+    updateToggleAll(all);
     if (all.length === 0) return;
 
     const frag = document.createDocumentFragment();
     for (const root of roots) renderNode(root, frag);
     tocTree.appendChild(frag);
+  }
+
+  function applyMarkdown(markdownText: string): boolean {
+    const next = parseToc(markdownText);
+    const all = flattenToc(next);
+    const signature = all.map((it) => `${it.level}:${it.line}:${it.text}`).join('\x01');
+    if (signature === lastSignature) return false; // structure unchanged: keep the DOM
+    lastSignature = signature;
+    restoreTocExpansion(roots, next);
+    roots = next;
+    nodeById = new Map(all.map((n) => [n.id, n]));
+    return true;
+  }
+
+  function flushPending(): void {
+    if (!dirty) return;
+    if (pendingMarkdown !== null) {
+      const md = pendingMarkdown;
+      pendingMarkdown = null;
+      const changed = applyMarkdown(md);
+      dirty = false;
+      if (!changed) return;
+    }
+    render();
   }
 
   tocTree.addEventListener('click', (e) => {
@@ -121,7 +153,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
   });
 
   tocToggleAll.addEventListener('click', () => {
-    const parents = parentNodes();
+    const parents = flattenToc(roots).filter((n) => n.children.length > 0);
     if (parents.length === 0) return;
     const targetState = !parents.some((n) => n.expanded);
     for (const node of parents) node.expanded = targetState;
@@ -136,7 +168,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     tocCollapse.title = label;
     tocCollapse.setAttribute('aria-label', label);
     tocCollapse.setAttribute('aria-expanded', String(!collapsed));
-    if (!collapsed && dirty) render();
+    if (!collapsed) flushPending();
   });
 
   tocSplitter.addEventListener('pointerdown', (event) => {
@@ -160,35 +192,29 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!direction) return;
     event.preventDefault();
-    setWidth(width + direction * 16);
+    ensureWidthBounds();
+    setWidth((width ?? 256) + direction * 16);
   });
 
-  setWidth(TOKEN_WIDTH);
   tocCollapse.innerHTML = ICON_DRAWER_OPEN;
 
   return {
     update: (markdownText) => {
-      const next = parseToc(markdownText);
-      const all = flattenToc(next);
-      const signature = all.map((it) => `${it.level}:${it.line}:${it.text}`).join('\x01');
-      if (signature === lastSignature) return; // structure unchanged: keep the DOM
-      lastSignature = signature;
-      restoreTocExpansion(roots, next);
-      roots = next;
-      nodeById = new Map(all.map((n) => [n.id, n]));
       if (!isDrawerVisible()) {
+        pendingMarkdown = markdownText;
         dirty = true;
         return;
       }
-      render();
+      pendingMarkdown = null;
+      if (applyMarkdown(markdownText)) render();
     },
-    renderIfDirty: () => {
-      if (dirty) render();
-    },
+    renderIfDirty: flushPending,
     reset: () => {
       lastSignature = '';
       roots = [];
       nodeById = new Map();
+      pendingMarkdown = null;
+      dirty = false;
       render();
     },
     isDrawerVisible,

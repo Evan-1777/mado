@@ -37,8 +37,6 @@ export const ICON_EXPAND_MORE = icon(18, 18, '<path d="M6 9.5l6 6 6-6"/>');
 
 export const ICON_CHEVRON_RIGHT = icon(18, 18, '<path d="M9.5 6l6 6-6 6"/>');
 
-export const ICON_CLOSE = icon(20, 20, '<path d="M6 6l12 12M18 6L6 18"/>');
-
 const CAPTION_ATTRS = 'viewBox="0 0 10 10" aria-hidden="true"';
 
 export const ICON_MINIMIZE = `<svg width="10" height="10" ${CAPTION_ATTRS}><path d="M0 5h10" stroke="currentColor"/></svg>`;

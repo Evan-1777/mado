@@ -5,8 +5,37 @@
    every edit. Only the first render bootstraps the frame, with a srcdoc
    skeleton that keeps the sandboxed same-origin model. */
 
-import katex from 'katex';
 import { pickBlockIndex } from './gutter';
+
+type KatexModule = typeof import('katex');
+
+const KATEX_CSS_HREF = './katex/katex.min.css';
+let katexModule: KatexModule | null = null;
+let katexPromise: Promise<KatexModule> | null = null;
+
+function loadKatex(): Promise<KatexModule> {
+  if (katexModule) return Promise.resolve(katexModule);
+  if (!katexPromise) {
+    katexPromise = import('katex')
+      .then((mod) => {
+        katexModule = (mod as unknown as { default?: KatexModule }).default ?? mod;
+        return katexModule;
+      })
+      .catch((err) => {
+        katexPromise = null;
+        throw err;
+      });
+  }
+  return katexPromise;
+}
+
+function ensureKatexStylesheet(doc: Document): void {
+  if (doc.head?.querySelector(`link[href="${KATEX_CSS_HREF}"]`)) return;
+  const link = doc.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = KATEX_CSS_HREF;
+  doc.head?.appendChild(link);
+}
 
 export interface PreviewActions {
   /** Copy text through the host clipboard pipeline. */
@@ -38,10 +67,21 @@ const MATH_CACHE_LIMIT = 500;
 const mathCache = new Map<string, string>();
 
 /** Renders every math placeholder inside `root`. Also used by the standalone
-    HTML export, which runs it on a detached container. */
-export function renderMathInRoot(root: Document | HTMLElement | null | undefined): void {
+    HTML export, which runs it on a detached container. Loads KaTeX (and its
+    iframe stylesheet when `root` is a Document) only when placeholders exist. */
+export async function renderMathInRoot(
+  root: Document | HTMLElement | null | undefined,
+  isStale?: () => boolean,
+): Promise<void> {
   if (!root) return;
-  root.querySelectorAll<HTMLElement>('.math-inline, .math-block').forEach((el) => {
+  const nodes = root.querySelectorAll<HTMLElement>('.math-inline, .math-block');
+  if (nodes.length === 0) return;
+  // Cross-realm check: iframe documents belong to a different realm than the
+  // parent window, so `instanceof Document` would always return false.
+  if (root.nodeType === 9) ensureKatexStylesheet(root as Document);
+  const katex = katexModule ?? await loadKatex();
+  if (isStale?.()) return;
+  nodes.forEach((el) => {
     const tex = el.getAttribute('data-tex') ?? el.textContent ?? '';
     const displayMode = el.classList.contains('math-block');
     const key = `${displayMode ? 'B' : 'I'}:${tex}`;
@@ -66,19 +106,35 @@ export function createPreview(iframe: HTMLIFrameElement, emptyEl: HTMLElement, a
   // The rendered article carries KaTeX output, not the source placeholders, so
   // the math switch must be remembered to know when to rewrite the source.
   let lastMathEnabled = true;
+  let mathRenderSeq = 0;
+  let lastMathRenderSeq = 0;
   let savedScroll: number | undefined;
 
   const shellHtml = (html: string, css: string) => `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8"/>
-<link rel="stylesheet" href="./katex/katex.min.css"/>
 <style>${css}</style>
 </head>
 <body>
 <article id="md-content">${html}</article>
 </body>
 </html>`;
+
+  const scheduleMath = (doc: Document | null, seq: number): void => {
+    if (!doc || !lastMathEnabled) return;
+    void renderMathInRoot(doc, () => seq !== mathRenderSeq || !lastMathEnabled).catch((err) => {
+      if (seq === mathRenderSeq && lastMathEnabled) console.error('KaTeX load error:', err);
+    });
+  };
+
+  const rebuildFrame = (html: string, css: string, math: boolean): void => {
+    lastMathRenderSeq = ++mathRenderSeq;
+    lastWrittenHtml = html;
+    lastWrittenCss = css;
+    lastMathEnabled = math;
+    iframe.srcdoc = shellHtml(html, css);
+  };
 
   const frameDocument = (): Document | null => iframe.contentWindow?.document ?? null;
 
@@ -179,16 +235,19 @@ export function createPreview(iframe: HTMLIFrameElement, emptyEl: HTMLElement, a
   // every time that document is rebuilt. In-place updates keep it.
   iframe.addEventListener('load', () => {
     hookFrame();
-    if (lastMathEnabled) renderMathInRoot(frameDocument());
-    frameDocument()?.body?.classList.toggle('md-gutter', gutterVisible);
+    const doc = frameDocument();
+    doc?.body?.classList.toggle('md-gutter', gutterVisible);
+    scheduleMath(doc, lastMathRenderSeq);
   });
 
   function previewBlocks(doc: Document): { el: Element; line: number }[] {
     const article = doc.getElementById('md-content');
     if (!article) return [];
     const out: { el: Element; line: number }[] = [];
-    for (const el of Array.from(article.querySelectorAll(':scope > [data-line]'))) {
-      const line = Number(el.getAttribute('data-line'));
+    for (const el of article.children) {
+      const raw = el.getAttribute('data-line');
+      if (raw === null) continue;
+      const line = Number(raw);
       if (Number.isFinite(line)) out.push({ el, line });
     }
     return out;
@@ -212,10 +271,7 @@ export function createPreview(iframe: HTMLIFrameElement, emptyEl: HTMLElement, a
       if (!content || !style) {
         // First render, or the frame was reset underneath us: rebuild the
         // skeleton.
-        iframe.srcdoc = shellHtml(html, css);
-        lastWrittenHtml = html;
-        lastWrittenCss = css;
-        lastMathEnabled = math;
+        rebuildFrame(html, css, math);
         return;
       }
       const cssChanged = css !== lastWrittenCss;
@@ -226,18 +282,21 @@ export function createPreview(iframe: HTMLIFrameElement, emptyEl: HTMLElement, a
       try {
         if (cssChanged) style.textContent = css;
         if (htmlChanged || mathChanged) {
+          const seq = ++mathRenderSeq;
+          lastMathRenderSeq = seq;
           content.innerHTML = html;
-          if (math) renderMathInRoot(doc);
+          lastWrittenHtml = html;
+          lastWrittenCss = css;
+          lastMathEnabled = math;
+          if (math) scheduleMath(doc, seq);
+        } else {
+          lastWrittenHtml = html;
+          lastWrittenCss = css;
+          lastMathEnabled = math;
         }
-        lastWrittenHtml = html;
-        lastWrittenCss = css;
-        lastMathEnabled = math;
       } catch {
         // Cross-origin / unexpected frame state: fall back to a full rebuild.
-        iframe.srcdoc = shellHtml(html, css);
-        lastWrittenHtml = html;
-        lastWrittenCss = css;
-        lastMathEnabled = math;
+        rebuildFrame(html, css, math);
       }
     },
     // display:none detaches the frame's viewport, which clamps its scroll

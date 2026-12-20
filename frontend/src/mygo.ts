@@ -5,13 +5,13 @@ import { call, event } from "mygo-runtime";
 // ---- Types ----
 
 export interface Settings {
-  Theme: string;
-  Wrap: boolean;
-  Math: boolean;
-  PreviewFont: string;
-  WindowWidth: number;
-  WindowHeight: number;
-  WindowMaximized: boolean;
+  theme: string;
+  wrap: boolean;
+  math: boolean;
+  previewFont: string;
+  windowWidth: number;
+  windowHeight: number;
+  windowMaximized: boolean;
 }
 
 // ---- Services ----
@@ -55,7 +55,7 @@ export const App = {
   getThemeCSS(themeName: string): Promise<string> {
     return call("App.GetThemeCSS", themeName);
   },
-  /** LoadFile reads a file from disk and records it as the last-opened file. */
+  /** LoadFile reads a file from disk. */
   loadFile(path: string): Promise<string> {
     return call("App.LoadFile", path);
   },
@@ -70,7 +70,7 @@ export const App = {
   render(md: string): Promise<string> {
     return call("App.Render", md);
   },
-  /** SaveFile writes content to path and records the path as last-opened. */
+  /** SaveFile writes content atomically to path. */
   saveFile(path: string, content: string): Promise<void> {
     return call("App.SaveFile", path, content);
   },
@@ -127,13 +127,13 @@ export const App = {
   setTheme(themeName: string): Promise<void> {
     return call("App.SetTheme", themeName);
   },
-  /** SetWindowMaximized persists whether the window is currently maximised. */
-  setWindowMaximized(maximized: boolean): Promise<void> {
-    return call("App.SetWindowMaximized", maximized);
-  },
-  /** SetWindowSize persists the window normal width and height. */
-  setWindowSize(width: number, height: number): Promise<void> {
-    return call("App.SetWindowSize", width, height);
+  /**
+   * SetWindowState persists window dimensions (when positive, clamped to the
+   * minimum bounds) and maximized state in a single write. Passing (0, 0, true)
+   * updates the maximized flag while preserving the normal window size.
+   */
+  setWindowState(width: number, height: number, maximized: boolean): Promise<void> {
+    return call("App.SetWindowState", width, height, maximized);
   },
   /** SetWrap persists the editor word-wrap preference. */
   setWrap(wrap: boolean): Promise<void> {

@@ -1,17 +1,19 @@
 /**
  * Standalone HTML exporter.
  * Assembles a self-contained HTML5 document from already-rendered Markdown
- * HTML: embeds the Fluent theme stylesheet, links the same-version KaTeX CDN
+ * HTML: embeds the Material Design 3 theme stylesheet, links the same-version KaTeX CDN
  * styles for math, and adds CSS Paged Media rules so the file opens and prints
  * (or converts to vector PDF) cleanly in any modern browser.
  */
 
-import { version as KATEX_VERSION } from 'katex';
+import katexPkg from 'katex/package.json' with { type: 'json' };
+
+const KATEX_VERSION = katexPkg.version;
 
 export interface ExportHtmlOptions {
   title?: string;
   margin: 'std' | 'compact' | 'wide';
-  renderMath?: (root: HTMLElement) => void;
+  renderMath?: (root: HTMLElement) => void | Promise<void>;
 }
 
 // CSS Paged Media margin per preset (mm).
@@ -79,7 +81,7 @@ export async function exportToHtmlData(
   const root = document.createElement('div');
   root.innerHTML = html;
   if (options.renderMath) {
-    options.renderMath(root);
+    await options.renderMath(root);
   }
   return buildExportHtml(root.innerHTML, baseThemeCss, options);
 }

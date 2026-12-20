@@ -53,6 +53,11 @@
   --md-sys-motion-duration-short4: 200ms;
   --md-sys-motion-duration-medium2: 300ms;
 
+  /* ---- interaction state layers & common transition ---- */
+  --state-hover: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  --state-pressed: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  --transition-bg: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+
   /* ---- outline drawer geometry ----
      Linked: settings.MinWindowWidth keeps the drawer usable at the window
      minimum; tocView.ts clamps drag and keyboard resizing to the same range. */

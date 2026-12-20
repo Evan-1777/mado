@@ -24,8 +24,6 @@ type App struct {
 	// saveSettings persists preferences. Tests override it to inject a
 	// failing store instead of making the real settings.json unwritable.
 	saveSettings func(settings.Settings) error
-	// setLastFile records the last path. Tests override it to inject a failure.
-	setLastFile func(string) error
 	// saveFileDialog opens the native save dialog. Tests override it so the
 	// dialog contract can be asserted without a running host.
 	saveFileDialog func(defaultFilename string) (string, error)
@@ -106,33 +104,14 @@ func (a *App) ShowWindow() {
 	}
 }
 
-// LoadFile reads a file from disk and records it as the last-opened file.
+// LoadFile reads a file from disk.
 func (a *App) LoadFile(path string) (string, error) {
-	content, err := filesys.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	a.recordLastFile(path)
-	return content, nil
+	return filesys.ReadFile(path)
 }
 
-func (a *App) recordLastFile(path string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	setLastFile := a.setLastFile
-	if setLastFile == nil {
-		setLastFile = filesys.SetLastFile
-	}
-	_ = setLastFile(path)
-}
-
-// SaveFile writes content to path and records the path as last-opened.
+// SaveFile writes content atomically to path.
 func (a *App) SaveFile(path, content string) error {
-	if err := filesys.WriteFile(path, content); err != nil {
-		return err
-	}
-	a.recordLastFile(path)
-	return nil
+	return filesys.WriteFile(path, content)
 }
 
 // Render converts Markdown source to safe HTML for the preview pane.
@@ -182,6 +161,9 @@ func (a *App) persist(mutate func(*settings.Settings)) error {
 	}
 	next := a.settings
 	mutate(&next)
+	if next == a.settings {
+		return nil
+	}
 	if err := save(next); err != nil {
 		return err
 	}
@@ -232,23 +214,21 @@ func (a *App) SetPreviewFont(font string) error {
 	return a.persist(func(s *settings.Settings) { s.PreviewFont = name })
 }
 
-// SetWindowSize persists the window normal width and height.
-func (a *App) SetWindowSize(width, height int) error {
-	if width < settings.MinWindowWidth {
-		width = settings.MinWindowWidth
-	}
-	if height < settings.MinWindowHeight {
-		height = settings.MinWindowHeight
-	}
+// SetWindowState persists window dimensions (when positive, clamped to the
+// minimum bounds) and maximized state in a single write. Passing (0, 0, true)
+// updates the maximized flag while preserving the normal window size.
+func (a *App) SetWindowState(width, height int, maximized bool) error {
 	return a.persist(func(s *settings.Settings) {
-		s.WindowWidth = width
-		s.WindowHeight = height
-	})
-}
-
-// SetWindowMaximized persists whether the window is currently maximised.
-func (a *App) SetWindowMaximized(maximized bool) error {
-	return a.persist(func(s *settings.Settings) {
+		if width > 0 && height > 0 {
+			if width < settings.MinWindowWidth {
+				width = settings.MinWindowWidth
+			}
+			if height < settings.MinWindowHeight {
+				height = settings.MinWindowHeight
+			}
+			s.WindowWidth = width
+			s.WindowHeight = height
+		}
 		s.WindowMaximized = maximized
 	})
 }

@@ -66,48 +66,6 @@ func TestSaveReload(t *testing.T) {
 	}
 }
 
-// TestPreserveUnrelatedKeys verifies Save preserves other keys (e.g. lastfile).
-func TestPreserveUnrelatedKeys(t *testing.T) {
-	p := withTempStore(t)
-	initial := map[string]any{
-		"lastfile": "/tmp/x.md",
-		"theme":    "dark",
-	}
-	b, err := json.Marshal(initial)
-	if err != nil {
-		t.Fatalf("marshal initial: %v", err)
-	}
-	if err := os.WriteFile(p, b, 0o644); err != nil {
-		t.Fatalf("write initial: %v", err)
-	}
-
-	if err := Save(Settings{
-		Theme:           "light",
-		Wrap:            false,
-		Math:            true,
-		WindowWidth:     DefaultWindowWidth,
-		WindowHeight:    DefaultWindowHeight,
-		WindowMaximized: false,
-	}); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-
-	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatalf("read store: %v", err)
-	}
-	var store map[string]any
-	if err := json.Unmarshal(data, &store); err != nil {
-		t.Fatalf("unmarshal store: %v", err)
-	}
-	if store["lastfile"] != "/tmp/x.md" {
-		t.Fatalf("lastfile lost or corrupted: got %v, want /tmp/x.md", store["lastfile"])
-	}
-	if store["theme"] != "light" || store["wrap"] != false || store["math"] != true {
-		t.Fatalf("saved values mismatch: got %v", store)
-	}
-}
-
 // TestTypeMismatchFallback verifies invalid value types fall back to defaults without error.
 func TestTypeMismatchFallback(t *testing.T) {
 	p := withTempStore(t)

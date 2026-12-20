@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -157,17 +158,32 @@ func hasRefreshMeta(tag string) bool {
 }
 
 func sanitizeHTML(html string) string {
-	html = scriptRe.ReplaceAllString(html, "")
-	return metaTagRe.ReplaceAllStringFunc(html, func(tag string) string {
-		if hasRefreshMeta(tag) {
-			return ""
-		}
-		return tag
-	})
+	if strings.IndexByte(html, '<') < 0 {
+		return html
+	}
+	lower := strings.ToLower(html)
+	if strings.Contains(lower, "script") {
+		html = scriptRe.ReplaceAllString(html, "")
+	}
+	if strings.Contains(lower, "meta") {
+		html = metaTagRe.ReplaceAllStringFunc(html, func(tag string) string {
+			if hasRefreshMeta(tag) {
+				return ""
+			}
+			return tag
+		})
+	}
+	return html
 }
 
-// Render converts Markdown source to sanitized HTML.
-func Render(md string, math bool) (string, error) {
+var (
+	engineNoMathOnce sync.Once
+	engineNoMath     goldmark.Markdown
+	engineMathOnce   sync.Once
+	engineMath       goldmark.Markdown
+)
+
+func buildEngine(math bool) goldmark.Markdown {
 	exts := []goldmark.Extender{
 		extension.GFM,
 		extension.Typographer,
@@ -182,8 +198,7 @@ func Render(md string, math bool) (string, error) {
 	if math {
 		exts = append(exts, MathExtension)
 	}
-
-	engine := goldmark.New(
+	return goldmark.New(
 		goldmark.WithExtensions(exts...),
 		goldmark.WithParserOptions(
 			parser.WithAutoHeadingID(),
@@ -196,7 +211,22 @@ func Render(md string, math bool) (string, error) {
 			html.WithUnsafe(),
 		),
 	)
+}
+
+func getEngine(math bool) goldmark.Markdown {
+	if math {
+		engineMathOnce.Do(func() { engineMath = buildEngine(true) })
+		return engineMath
+	}
+	engineNoMathOnce.Do(func() { engineNoMath = buildEngine(false) })
+	return engineNoMath
+}
+
+// Render converts Markdown source to sanitized HTML.
+func Render(md string, math bool) (string, error) {
+	engine := getEngine(math)
 	var buf bytes.Buffer
+	buf.Grow(len(md) + len(md)/2)
 	ctx := parser.NewContext(parser.WithIDs(&slugIDs{}))
 	if err := engine.Convert([]byte(md), &buf, parser.WithContext(ctx)); err != nil {
 		return "", err

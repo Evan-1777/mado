@@ -115,13 +115,26 @@ export function createModals(deps: ModalDeps): Modals {
 
   // ----------------------------------------------------------------- settings
 
+  function setSegmentedActive(buttons: Iterable<HTMLButtonElement>, active: HTMLButtonElement): void {
+    for (const btn of buttons) {
+      const selected = btn === active;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    }
+  }
+
+  function closeOnBackdrop(dialog: HTMLDialogElement | null): void {
+    dialog?.addEventListener('click', (e) => {
+      const rect = dialog.getBoundingClientRect();
+      const inside = e.clientY >= rect.top && e.clientY <= rect.bottom && e.clientX >= rect.left && e.clientX <= rect.right;
+      if (!inside) dialog.close();
+    });
+  }
+
   function syncSettingsUI(): void {
     const theme = deps.getTheme();
     if (themeDarkBtn && themeLightBtn) {
-      themeDarkBtn.classList.toggle('active', theme === 'dark');
-      themeLightBtn.classList.toggle('active', theme === 'light');
-      themeDarkBtn.setAttribute('aria-pressed', String(theme === 'dark'));
-      themeLightBtn.setAttribute('aria-pressed', String(theme === 'light'));
+      setSegmentedActive([themeDarkBtn, themeLightBtn], theme === 'dark' ? themeDarkBtn : themeLightBtn);
     }
     if (wrapInput) wrapInput.checked = deps.getWrap();
     if (mathInput) mathInput.checked = deps.getMath();
@@ -158,19 +171,12 @@ export function createModals(deps: ModalDeps): Modals {
     settingsDialog?.showModal();
   }
 
-  document.getElementById('btn-settings')?.addEventListener('click', () => openSettings());
-
-  settingsDialog?.addEventListener('click', (e) => {
-    const rect = settingsDialog.getBoundingClientRect();
-    const inside = e.clientY >= rect.top && e.clientY <= rect.bottom && e.clientX >= rect.left && e.clientX <= rect.right;
-    if (!inside) settingsDialog.close();
-  });
+  closeOnBackdrop(settingsDialog);
 
   async function selectTheme(theme: ThemeName): Promise<void> {
     if (deps.getTheme() === theme) return;
     try {
       await deps.setTheme(theme);
-      syncSettingsUI();
     } catch (err) {
       console.error('SetTheme failed', err);
     }
@@ -215,23 +221,14 @@ export function createModals(deps: ModalDeps): Modals {
     exportDialog.showModal();
   }
 
-  document.getElementById('btn-export')?.addEventListener('click', () => openExport());
-
-  exportDialog?.addEventListener('click', (e) => {
-    const rect = exportDialog.getBoundingClientRect();
-    const inside = e.clientY >= rect.top && e.clientY <= rect.bottom && e.clientX >= rect.left && e.clientX <= rect.right;
-    if (!inside) exportDialog.close();
-  });
+  closeOnBackdrop(exportDialog);
 
   function bindSegmented(seg: HTMLElement | null, attribute: string, onPick: (value: string) => void): void {
-    seg?.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+    const buttons = seg?.querySelectorAll<HTMLButtonElement>('button');
+    if (!buttons) return;
+    buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        seg.querySelectorAll('button').forEach((other) => {
-          other.classList.remove('active');
-          other.setAttribute('aria-pressed', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-pressed', 'true');
+        setSegmentedActive(buttons, btn);
         onPick(btn.getAttribute(attribute) ?? '');
       });
     });

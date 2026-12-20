@@ -113,45 +113,6 @@ func TestMigrateLegacyStore(t *testing.T) {
 	})
 }
 
-// TestLastFileFailureIsBestEffort verifies a lastfile write failure does not
-// block the primary load or save operation.
-func TestLastFileFailureIsBestEffort(t *testing.T) {
-	lastFileFailure := func(string) error { return errors.New("lastfile store unavailable") }
-
-	t.Run("LoadFile", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "load.md")
-		const want = "# loaded"
-		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
-			t.Fatalf("write fixture: %v", err)
-		}
-
-		a := &App{setLastFile: lastFileFailure}
-		got, err := a.LoadFile(path)
-		if err != nil {
-			t.Fatalf("LoadFile: %v", err)
-		}
-		if got != want {
-			t.Fatalf("LoadFile content = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("SaveFile", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "save.md")
-		const want = "# saved"
-		a := &App{setLastFile: lastFileFailure}
-		if err := a.SaveFile(path, want); err != nil {
-			t.Fatalf("SaveFile: %v", err)
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read saved file: %v", err)
-		}
-		if string(got) != want {
-			t.Fatalf("saved content = %q, want %q", string(got), want)
-		}
-	})
-}
-
 // TestPersistFailureKeepsState verifies that a failed save does not mutate the
 // in-memory settings: GetCSS/GetSettings must stay consistent with what is
 // actually persisted. The store is stubbed out via App.saveSettings so the
@@ -222,20 +183,20 @@ func TestPersistFailureKeepsState(t *testing.T) {
 		}
 	})
 
-	t.Run("SetWindowSize", func(t *testing.T) {
+	t.Run("SetWindowStateSize", func(t *testing.T) {
 		a := newApp()
-		if err := a.SetWindowSize(1024, 768); err == nil {
-			t.Fatal("SetWindowSize should fail when the store is not writable")
+		if err := a.SetWindowState(1024, 768, false); err == nil {
+			t.Fatal("SetWindowState should fail when the store is not writable")
 		}
 		if a.settings != unchanged {
 			t.Fatalf("failed save mutated in-memory settings: got %+v, want %+v", a.settings, unchanged)
 		}
 	})
 
-	t.Run("SetWindowMaximized", func(t *testing.T) {
+	t.Run("SetWindowStateMaximized", func(t *testing.T) {
 		a := newApp()
-		if err := a.SetWindowMaximized(true); err == nil {
-			t.Fatal("SetWindowMaximized should fail when the store is not writable")
+		if err := a.SetWindowState(0, 0, true); err == nil {
+			t.Fatal("SetWindowState maximized should fail when the store is not writable")
 		}
 		if a.settings != unchanged {
 			t.Fatalf("failed save mutated in-memory settings: got %+v, want %+v", a.settings, unchanged)
@@ -243,41 +204,51 @@ func TestPersistFailureKeepsState(t *testing.T) {
 	})
 }
 
-// TestWindowAndClipboardBindings verifies orthogonal setter behavior and bounds clamping.
+// TestWindowAndClipboardBindings verifies orthogonal setter behavior, bounds clamping, and idempotency.
 func TestWindowAndClipboardBindings(t *testing.T) {
 	var saved settings.Settings
+	writes := 0
 	a := NewApp()
 	a.settings = settings.Default()
 	a.saveSettings = func(s settings.Settings) error {
+		writes++
 		saved = s
 		return nil
 	}
 
-	if err := a.SetWindowSize(1024, 768); err != nil {
-		t.Fatalf("SetWindowSize: %v", err)
+	if err := a.SetWindowState(1024, 768, false); err != nil {
+		t.Fatalf("SetWindowState: %v", err)
 	}
-	if saved.WindowWidth != 1024 || saved.WindowHeight != 768 || saved.WindowMaximized {
-		t.Fatalf("SetWindowSize unexpected saved state: %+v", saved)
-	}
-
-	// Maximizing leaves width and height unmolested
-	if err := a.SetWindowMaximized(true); err != nil {
-		t.Fatalf("SetWindowMaximized: %v", err)
-	}
-	if !saved.WindowMaximized || saved.WindowWidth != 1024 || saved.WindowHeight != 768 {
-		t.Fatalf("SetWindowMaximized overwrote window dimensions: %+v", saved)
+	if saved.WindowWidth != 1024 || saved.WindowHeight != 768 || saved.WindowMaximized || writes != 1 {
+		t.Fatalf("SetWindowState unexpected saved state (writes=%d): %+v", writes, saved)
 	}
 
-	// Below minimum size is clamped
-	if err := a.SetWindowSize(400, 300); err != nil {
-		t.Fatalf("SetWindowSize clamped: %v", err)
+	// Repeating the same state short-circuits without writing to disk.
+	if err := a.SetWindowState(1024, 768, false); err != nil {
+		t.Fatalf("SetWindowState idempotent: %v", err)
 	}
-	if saved.WindowWidth != settings.MinWindowWidth || saved.WindowHeight != settings.MinWindowHeight {
-		t.Fatalf("SetWindowSize did not clamp to min: got %dx%d, want %dx%d",
-			saved.WindowWidth, saved.WindowHeight, settings.MinWindowWidth, settings.MinWindowHeight)
+	if writes != 1 {
+		t.Fatalf("unchanged SetWindowState wrote %d times, want 1", writes)
 	}
 
-	// SetClipboard succeeds without error
+	// Maximizing with (0, 0, true) leaves width and height unmolested.
+	if err := a.SetWindowState(0, 0, true); err != nil {
+		t.Fatalf("SetWindowState maximized: %v", err)
+	}
+	if !saved.WindowMaximized || saved.WindowWidth != 1024 || saved.WindowHeight != 768 || writes != 2 {
+		t.Fatalf("SetWindowState maximized overwrote window dimensions (writes=%d): %+v", writes, saved)
+	}
+
+	// Below minimum size is clamped.
+	if err := a.SetWindowState(400, 300, false); err != nil {
+		t.Fatalf("SetWindowState clamped: %v", err)
+	}
+	if saved.WindowWidth != settings.MinWindowWidth || saved.WindowHeight != settings.MinWindowHeight || saved.WindowMaximized {
+		t.Fatalf("SetWindowState did not clamp to min: got %+v, want %dx%d",
+			saved, settings.MinWindowWidth, settings.MinWindowHeight)
+	}
+
+	// SetClipboard succeeds without error.
 	if err := a.SetClipboard("test clipboard"); err != nil {
 		t.Fatalf("SetClipboard: %v", err)
 	}
@@ -299,11 +270,6 @@ func TestConcurrentBindingsNoRace(t *testing.T) {
 		saveSettings: func(s settings.Settings) error {
 			time.Sleep(time.Microsecond)
 			shared["settings"] = s
-			return nil
-		},
-		setLastFile: func(path string) error {
-			time.Sleep(time.Microsecond)
-			shared["lastfile"] = path
 			return nil
 		},
 	}
@@ -372,9 +338,6 @@ func TestConcurrentBindingsNoRace(t *testing.T) {
 	}
 	if _, ok := shared["settings"]; !ok {
 		t.Fatal("concurrent settings writes did not complete")
-	}
-	if _, ok := shared["lastfile"]; !ok {
-		t.Fatal("concurrent lastfile writes did not complete")
 	}
 }
 

@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "copy-assets": "node scripts/copy-assets.mjs",
-    "build": "esbuild src/main.ts --bundle --minify --format=iife --outfile=dist/app.js && npm run copy-assets",
-    "dev": "npm run copy-assets && esbuild src/main.ts --bundle --format=iife --outfile=dist/app.js --watch",
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const p of ['dist/chunks','dist/app.js','dist/app.css']) rmSync(p,{recursive:true,force:true});\" && esbuild src/main.ts --bundle --minify --format=esm --splitting --outdir=dist --entry-names=app --chunk-names=chunks/[name]-[hash] && npm run copy-assets",
+    "dev": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const p of ['dist/chunks','dist/app.js','dist/app.css']) rmSync(p,{recursive:true,force:true});\" && npm run copy-assets && esbuild src/main.ts --bundle --format=esm --splitting --outdir=dist --entry-names=app --chunk-names=chunks/[name]-[hash] --watch",
     "typecheck": "tsc --noEmit",
     "test": "node tests/fontCommit.test.ts && node tests/gutter.test.ts && node tests/tocGutter.test.ts && node tests/renderScheduler.test.ts && node tests/htmlExporter.test.ts && node tests/uiContract.test.mjs"
   },

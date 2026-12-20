@@ -191,12 +191,12 @@ body {
 }
 
 .icon-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
   color: var(--md-sys-color-on-surface);
 }
 
 .icon-btn:active {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: var(--state-pressed);
 }
 
 .icon-btn:disabled {
@@ -237,7 +237,7 @@ body {
 }
 
 .seg button:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
 }
 
 .seg button:disabled {
@@ -282,7 +282,7 @@ body {
   cursor: pointer;
   padding: 0;
   --app-region: no-drag;
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .win-btn svg {
@@ -291,11 +291,11 @@ body {
 }
 
 .win-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
 }
 
 .win-btn:active {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: var(--state-pressed);
 }
 
 .win-btn:disabled {
@@ -358,7 +358,7 @@ body {
   height: 32px;
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-outline-variant);
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .toc-splitter:hover::after,
@@ -398,7 +398,7 @@ body {
   border-radius: var(--md-sys-shape-corner-full);
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .toc-toggle-all-btn:hover {
@@ -450,11 +450,11 @@ body {
 }
 
 .toc-row:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
 }
 
 .toc-row:active {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: var(--state-pressed);
 }
 
 .toc-toggle {
@@ -640,7 +640,7 @@ body {
 }
 
 :root[data-theme] .cm-editor .cm-activeLineGutter {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
 }
 
 :root[data-theme] .cm-editor.cm-focused .cm-cursor,
@@ -682,9 +682,7 @@ body {
 
 /* ---- Layer 3: MD3 dialogs ---------------------------------------------- */
 
-#close-dialog,
-#settings-dialog,
-#export-dialog {
+.md3-dialog {
   margin: auto;
   border: none;
   border-radius: var(--md-sys-shape-corner-extra-large);
@@ -694,9 +692,7 @@ body {
   max-width: 90vw;
 }
 
-#close-dialog::backdrop,
-#settings-dialog::backdrop,
-#export-dialog::backdrop {
+.md3-dialog::backdrop {
   background: var(--md-sys-color-scrim);
 }
 
@@ -739,7 +735,7 @@ body {
   font-size: var(--md-sys-typescale-label-large-size);
   font-weight: var(--md-sys-typescale-label-large-weight);
   cursor: pointer;
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .md3-dialog-actions button:hover {
@@ -762,7 +758,7 @@ body {
 }
 
 .md3-dialog-actions button.primary:disabled {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: var(--state-pressed);
   color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
 }
 
@@ -798,12 +794,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .settings-close-btn:hover,
 .export-close-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
   color: var(--md-sys-color-on-surface);
 }
 
@@ -968,12 +964,12 @@ body {
   font-weight: var(--md-sys-typescale-label-large-weight);
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+  transition: var(--transition-bg);
 }
 
 .theme-segmented button:hover,
 .export-segmented button:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: var(--state-hover);
 }
 
 .theme-segmented button.active,

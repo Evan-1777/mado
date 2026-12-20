@@ -2,8 +2,10 @@
 // type stripping; no framework, no build artifacts).
 // Run: node frontend/tests/htmlExporter.test.ts
 
-import { buildExportHtml } from '../src/htmlExporter.ts';
-import { version as KATEX_VERSION } from 'katex';
+import { buildExportHtml, exportToHtmlData } from '../src/htmlExporter.ts';
+import katexPkg from 'katex/package.json' with { type: 'json' };
+
+const KATEX_VERSION = katexPkg.version;
 
 let failures = 0;
 function fail(msg: string): never {
@@ -18,7 +20,7 @@ function expect(condition: boolean, msg: string) {
 
 const THEME = '/* mado theme tokens: light */\nbody { color: #242424; }';
 
-function runTests() {
+async function runTests() {
   const doc = buildExportHtml('<h1>标题</h1>', THEME, { title: '示例文档', margin: 'std' });
 
   // Document skeleton & security guards
@@ -71,8 +73,31 @@ function runTests() {
   expect(!escaped.includes('<title><script>'), 'no raw script in title');
   expect(buildExportHtml('', THEME, { margin: 'std' }).includes('<title>untitled</title>'), 'default title');
 
+  // Async renderMath callback support (minimal document shim for Node).
+  const origDocument = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ innerHTML: '' }),
+  };
+  try {
+    let called = false;
+    const out = await exportToHtmlData('<span class="math-inline">x</span>', THEME, {
+      title: 'async-math',
+      margin: 'std',
+      renderMath: async (root) => {
+        await Promise.resolve();
+        called = true;
+        root.innerHTML = '<span class="katex">x</span>';
+      },
+    });
+    expect(called, 'async renderMath awaited');
+    expect(out.includes('<span class="katex">x</span>'), 'async renderMath output embedded');
+  } finally {
+    if (origDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = origDocument;
+  }
+
   console.log('htmlExporter self-check: OK');
 }
 
-runTests();
+await runTests();
 if (failures > 0) process.exit(1);

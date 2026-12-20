@@ -2,15 +2,16 @@
    The document content and the caret live here, so the coordinator never
    touches EditorState directly. */
 
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
 import {
   EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection, dropCursor,
   rectangularSelection, crosshairCursor,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdownLanguage, markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import {
-  syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching, codeFolding, foldKeymap,
+  LanguageSupport, syntaxHighlighting, defaultHighlightStyle, indentOnInput,
+  bracketMatching, codeFolding, foldKeymap, foldService, syntaxTree,
 } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 
@@ -53,6 +54,37 @@ const lightSyntax = EditorView.theme({
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--md-sys-color-primary)' },
 }, { dark: false });
 
+function headingLevel(name: string): number | undefined {
+  const match = /^(?:ATX|Setext)Heading(\d)$/.exec(name);
+  return match ? +match[1] : undefined;
+}
+
+// Inline equivalent of @codemirror/lang-markdown's unexported headerIndent
+// fold service so heading folding stays active without mounting HTML tag
+// parsing or unused tag completion.
+const headingFold = foldService.of((state, start, end) => {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(end, -1); node; node = node.parent) {
+    if (node.from < start) break;
+    const level = headingLevel(node.name);
+    if (level == null) continue;
+    let last = node;
+    for (;;) {
+      const next = last.nextSibling;
+      const nextLevel = next ? headingLevel(next.name) : undefined;
+      if (!next || (nextLevel != null && nextLevel <= level)) break;
+      last = next;
+    }
+    if (last.to > end) return { from: end, to: last.to };
+  }
+  return null;
+});
+
+const markdownSupport = new LanguageSupport(markdownLanguage, [
+  headingFold,
+  pasteURLAsLink,
+  Prec.high(keymap.of(markdownKeymap)),
+]);
+
 export function createEditor(host: HTMLElement, actions: EditorActions, options: EditorOptions): Editor {
   const themeCompartment = new Compartment();
   const wrapCompartment = new Compartment();
@@ -75,7 +107,7 @@ export function createEditor(host: HTMLElement, actions: EditorActions, options:
       // line, so folding is state-only (keyboard) with no clickable arrows.
       codeFolding(),
       syntaxHighlighting(defaultHighlightStyle),
-      markdown(),
+      markdownSupport,
       history(),
       themeCompartment.of([options.theme === 'dark' ? oneDark : lightSyntax]),
       wrapCompartment.of(options.wrap ? [EditorView.lineWrapping] : []),

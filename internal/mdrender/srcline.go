@@ -13,7 +13,10 @@ import (
 // block starts. The preview gutter renders it with CSS
 // `content: attr(data-line)` (see theme/assets/theme/base.css), and the
 // frontend reads it back to jump between editor and preview.
-var dataLineAttr = []byte("data-line")
+var (
+	dataLineAttr = []byte("data-line")
+	newlineBytes = []byte("\n")
+)
 
 // srclineTransformer stamps every top-level block of the document with the
 // source line it starts on.
@@ -38,8 +41,12 @@ func (t *srclineTransformer) Transform(node *ast.Document, reader text.Reader, _
 	// lower bound for every search, so no block can claim an offset that
 	// belongs to its predecessor.
 	cursor := 0
+	prevOff := 0
+	lineNum := 1
 	for n := node.FirstChild(); n != nil; n = n.NextSibling() {
-		if line, ok := markLine(src, n, cursor); ok {
+		if line, nextOff, ok := markLine(src, n, cursor, prevOff, lineNum); ok {
+			prevOff = nextOff
+			lineNum = line
 			n.SetAttribute(dataLineAttr, []byte(strconv.Itoa(line)))
 		}
 		if end := blockEnd(n); end > cursor {
@@ -62,7 +69,7 @@ func nextBlockStart(src []byte, off int) int {
 // markLine stamps n and reports whether it got a line number. Fenced code
 // blocks need the info-string attributes merged in first (see mergeInfoAttrs)
 // before anything is written to the node.
-func markLine(src []byte, n ast.Node, cursor int) (int, bool) {
+func markLine(src []byte, n ast.Node, cursor, prevOff, prevLine int) (int, int, bool) {
 	if fence, ok := n.(*ast.FencedCodeBlock); ok {
 		mergeInfoAttrs(src, fence)
 	}
@@ -71,9 +78,15 @@ func markLine(src []byte, n ast.Node, cursor int) (int, bool) {
 		off = cursor
 	}
 	if off > len(src) {
-		return 0, false
+		return 0, 0, false
 	}
-	return bytes.Count(src[:off], []byte("\n")) + 1, true
+	var line int
+	if off >= prevOff {
+		line = prevLine + bytes.Count(src[prevOff:off], newlineBytes)
+	} else {
+		line = bytes.Count(src[:off], newlineBytes) + 1
+	}
+	return line, off, true
 }
 
 // mergeInfoAttrs parses the `{...}` part of a fenced block's info string and

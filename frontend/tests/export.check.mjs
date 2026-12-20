@@ -1,29 +1,7 @@
-// Dev-only headless-Chrome self-check for the standalone HTML export pipeline.
-// Verifies export dialog opening, theme selection, SaveHtmlFileDialog/SaveHtmlFile
-// contract, the exported HTML document structure (theme CSS, KaTeX CDN link,
-// paged-media rules, rendered math), cancel branch, and error handling.
-// NOT part of `npm test` or CI.
-//
-// Prerequisite: `npm run build` must have produced dist/. Run with:
-//   node tests/export.check.mjs
-// Override the browser binary with CHROME_BIN if needed.
-import { spawn } from 'node:child_process';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Dev-only headless-Chrome self-check for standalone HTML export and on-demand
+// KaTeX chunk loading. Prerequisite: `npm run build` must have produced dist/.
+import { runHeadlessCheck } from './headless.mjs';
 import { runtimeStub } from './mygo-runtime.stub.mjs';
-
-const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = path.join(FRONTEND, 'dist');
-const HTML = path.join(FRONTEND, 'index.html');
-const types = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-};
 
 const startupDoc = '# 导出测试文档\n\n公式：$E = mc^2$\n\n```go\npackage main\n```\n';
 const stateScript = `<script>
@@ -37,7 +15,6 @@ window.__exportTest = {
   savedPath: '',
   savedHtml: '',
 };
-// A top-level binding, visible to the stub script that follows.
 const state = window.__exportTest;
 </script>`;
 const stubs = stateScript + runtimeStub(`{
@@ -47,7 +24,7 @@ const stubs = stateScript + runtimeStub(`{
     state.themeCssCalls.push(theme);
     return '/* mado theme tokens: ' + theme + ' */\\nbody { color: #242424; }';
   },
-  'App.GetSettings': () => ({ Theme:'dark', Wrap:true, Math:true, PreviewFont:'Cascadia Code', WindowWidth:1280, WindowHeight:800, WindowMaximized:false }),
+  'App.GetSettings': () => ({ theme:'dark', wrap:true, math:true, previewFont:'Cascadia Code', windowWidth:1280, windowHeight:800, windowMaximized:false }),
   'App.GetStartupFile': () => 'test.md',
   'App.LoadFile': () => ${JSON.stringify(startupDoc)},
   'App.SaveFile': () => {},
@@ -67,8 +44,7 @@ const stubs = stateScript + runtimeStub(`{
   'App.Render': () =>
     '<h1 id="导出测试">导出测试</h1><p>公式：<span class="math-inline" data-tex="E = mc^2">E = mc^2</span></p><div class="md-line" data-line="5"><pre class="chroma"><code>package main</code></pre></div>',
   'App.SetClipboard': () => {},
-  'App.SetWindowSize': () => {},
-  'App.SetWindowMaximized': () => {},
+  'App.SetWindowState': () => {},
   'App.SetDirty': () => {},
   'App.SetTheme': () => {},
   'App.SetWrap': () => {},
@@ -98,16 +74,17 @@ const scenario = `<script>
   };
 
   try {
-    // Wait for startup render
     await waitFor(() => document.querySelector('.cm-content'));
     await wait(100);
+
+    const katexBeforeExport = performance.getEntriesByType('resource')
+      .some((entry) => entry.name.includes('/chunks/katex-'));
 
     const exportBtn = document.getElementById('btn-export');
     const exportDialog = document.getElementById('export-dialog');
     const statusEl = document.getElementById('status-text');
     const statusContainer = statusEl.parentElement;
 
-    // 1. Open export modal & verify controls
     exportBtn.click();
     await waitFor(() => exportDialog.open);
 
@@ -116,10 +93,8 @@ const scenario = `<script>
     const controlsOk = Boolean(themeLightBtn && themeCurrentBtn &&
       themeLightBtn.getAttribute('aria-pressed') === 'true' &&
       themeCurrentBtn.getAttribute('aria-pressed') === 'false');
-
     results.push({ name: 'modal-open-and-controls', ok: controlsOk });
 
-    // 2. Click export, poll shell layout to verify zero CSS pollution, and verify successful standalone HTML generation
     const getBodySnapshot = () => {
       const cs = window.getComputedStyle(document.body);
       return {
@@ -152,6 +127,13 @@ const scenario = `<script>
     await waitFor(() => !exportDialog.open, 5000);
     clearInterval(pollTimer);
 
+    const katexAfterExport = performance.getEntriesByType('resource')
+      .some((entry) => entry.name.includes('/chunks/katex-'));
+    results.push({
+      name: 'lazy-katex-chunk-on-export',
+      ok: !katexBeforeExport && katexAfterExport,
+    });
+
     const bodyAfter = getBodySnapshot();
     const shellUnpolluted =
       !shellPollutionDetected &&
@@ -160,10 +142,8 @@ const scenario = `<script>
       bodyAfter.paddingTop === bodyBefore.paddingTop &&
       bodyAfter.fontSize === bodyBefore.fontSize &&
       bodyAfter.backgroundColor === bodyBefore.backgroundColor;
-
     results.push({ name: 'shell-layout-unpolluted', ok: shellUnpolluted });
 
-    // Deep structural validation of the exported standalone HTML document.
     const out = state.savedHtml;
     const htmlValid =
       out.startsWith('<!DOCTYPE html>') &&
@@ -179,7 +159,6 @@ const scenario = `<script>
       out.includes('pre { overflow-x: visible !important; white-space: pre-wrap !important; word-break: break-word !important; }') &&
       out.includes('.md-line, pre, blockquote, table, img, figure { break-inside: avoid; page-break-inside: avoid; }') &&
       out.includes('.copy-code-btn { display: none !important; }') &&
-      // Rendered math keeps standard KaTeX semantics (no external-network visual check).
       out.includes('class="katex"') &&
       out.includes('katex-html') &&
       out.includes('aria-hidden="true"') &&
@@ -190,38 +169,32 @@ const scenario = `<script>
       state.dialogName === 'test.html' &&
       state.themeCssCalls.includes('light') &&
       statusEl.textContent.includes('已导出为 HTML: export_result.html');
-
     results.push({ name: 'export-success-html', ok: htmlValid });
 
-    // 3. User cancel verification: should silently return without error
     state.savedHtml = '';
     state.savedPath = '';
     state.cancelDialog = true;
     exportBtn.click();
     await waitFor(() => exportDialog.open);
     submitBtn.click();
-
     await waitFor(() => !submitBtn.disabled, 5000);
-    const cancelOk = (state.savedHtml === '' && !statusContainer.classList.contains('error'));
-    results.push({ name: 'export-cancel-silence', ok: cancelOk });
+    results.push({
+      name: 'export-cancel-silence',
+      ok: state.savedHtml === '' && !statusContainer.classList.contains('error'),
+    });
     exportDialog.close();
 
-    // 4. Native dialog failure verification: should report error feedback
     state.cancelDialog = false;
     state.failDialog = true;
     exportBtn.click();
     await waitFor(() => exportDialog.open);
     submitBtn.click();
-
     await waitFor(() => !submitBtn.disabled, 5000);
-    const errorOk = (
-      statusEl.textContent === '导出失败' &&
-      statusContainer.classList.contains('error')
-    );
-    results.push({ name: 'export-error-feedback', ok: errorOk });
+    results.push({
+      name: 'export-error-feedback',
+      ok: statusEl.textContent === '导出失败' && statusContainer.classList.contains('error'),
+    });
 
-    // 5. Re-entering the export hotkey while the dialog is already open must
-    //    neither throw (showModal on an open dialog) nor stack another modal.
     const reentryErrors = [];
     const onWindowError = (event) => { reentryErrors.push(event.message || String(event.error)); };
     window.addEventListener('error', onWindowError);
@@ -240,54 +213,15 @@ const scenario = `<script>
   } catch (err) {
     report('ERROR: ' + (err && err.message) +
       ' editor=' + Boolean(document.querySelector('.cm-content')) +
-      ' mygo=' + typeof window.mygo +
       ' dialogOpen=' + Boolean(document.getElementById('export-dialog')?.open) +
-      ' dialogCalls=' + state.dialogCalls +
       ' savedPath=' + JSON.stringify(state.savedPath) +
       ' status=' + JSON.stringify(document.getElementById('status-text')?.textContent));
   }
 })();
 </script>`;
 
-let html = fs.readFileSync(HTML, 'utf8');
-html = html.replace('<script src="./app.js"></script>', stubs + scenario + '<script src="./app.js"></script>');
-
-const server = http.createServer((req, res) => {
-  const url = req.url.split('?')[0];
-  if (url === '/' || url === '/index.html') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(html);
-    return;
-  }
-  const candidate = path.join(DIST, url.replace(/^\//, ''));
-  if (!candidate.startsWith(DIST) || !fs.existsSync(candidate)) {
-    res.writeHead(404);
-    res.end();
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': types[path.extname(candidate)] || 'application/octet-stream' });
-  fs.createReadStream(candidate).pipe(res);
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const port = server.address().port;
-
-const chrome = process.env.CHROME_BIN || 'google-chrome';
-const child = spawn(chrome, [
-  '--headless=new', '--disable-gpu', '--no-first-run',
-  '--virtual-time-budget=25000', '--dump-dom', `http://127.0.0.1:${port}/`,
-], { stdio: ['ignore', 'pipe', 'ignore'] });
-
-child.on('error', (err) => {
-  console.error(`failed to launch ${chrome}: ${err.message}`);
-  server.close();
-  process.exit(1);
-});
-
-let output = '';
-child.stdout.on('data', (data) => { output += data; });
-child.on('close', () => {
-  server.close();
-  const match = output.match(/<pre id="export-result">([^<]*)<\/pre>/);
-  console.log(match ? match[1] : 'no result; tail: ' + JSON.stringify(output.slice(-500)));
-  process.exit(match && match[1].includes('ALL PASS') && !match[1].includes('=> FAIL') ? 0 : 1);
+await runHeadlessCheck({
+  inject: stubs + scenario,
+  resultId: 'export-result',
+  budgetMs: 25000,
 });

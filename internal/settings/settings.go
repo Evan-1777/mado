@@ -1,6 +1,5 @@
-// Package settings persists user preferences (theme, wrap, math, preview font)
-// into the shared settings.json file in the executable directory alongside the
-// filesys lastfile record.
+// Package settings persists user preferences (theme, wrap, math, preview font,
+// and window state) into settings.json in the executable directory.
 package settings
 
 import (
@@ -44,13 +43,13 @@ const (
 
 // Settings holds user preferences persisted to disk.
 type Settings struct {
-	Theme           string
-	Wrap            bool
-	Math            bool
-	PreviewFont     string
-	WindowWidth     int
-	WindowHeight    int
-	WindowMaximized bool
+	Theme           string `json:"theme"`
+	Wrap            bool   `json:"wrap"`
+	Math            bool   `json:"math"`
+	PreviewFont     string `json:"previewFont"`
+	WindowWidth     int    `json:"windowWidth"`
+	WindowHeight    int    `json:"windowHeight"`
+	WindowMaximized bool   `json:"windowMaximized"`
 }
 
 // FontRejected is returned by NormalizePreviewFont when the input is not a
@@ -166,28 +165,13 @@ func Load() (Settings, error) {
 	return s, nil
 }
 
-// Save persists the settings, preserving unrelated top-level keys (e.g. the
-// filesys lastfile record) already present in the shared JSON file.
+// Save writes the settings directly to settings.json.
 func Save(s Settings) error {
 	path, err := storePath()
 	if err != nil {
 		return err
 	}
-	store := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(data, &store)
-	}
-	if store == nil {
-		store = map[string]any{}
-	}
-	store[themeKey] = s.Theme
-	store[wrapKey] = s.Wrap
-	store[mathKey] = s.Math
-	store[previewFontKey] = s.PreviewFont
-	store[windowWidthKey] = s.WindowWidth
-	store[windowHeightKey] = s.WindowHeight
-	store[windowMaximizedKey] = s.WindowMaximized
-	data, err := json.MarshalIndent(store, "", "  ")
+	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}

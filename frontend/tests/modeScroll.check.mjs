@@ -1,25 +1,8 @@
 // Dev-only headless-Chrome self-check for preview scroll position across
-// mode switches. NOT part of `npm test` or CI: CI runs on windows-latest
-// where a Chrome binary and headless behavior are not guaranteed.
-//
-// Prerequisite: `npm run build` must have produced dist/ (the script serves
-// the real bundle). Run with: node tests/modeScroll.check.mjs
-// Override the browser binary with CHROME_BIN if needed.
-import { spawn } from 'node:child_process';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// mode switches. Prerequisite: `npm run build` must have produced dist/.
+import { runHeadlessCheck } from './headless.mjs';
 import { runtimeStub } from './mygo-runtime.stub.mjs';
 
-const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = path.join(FRONTEND, 'dist');
-const HTML = path.join(FRONTEND, 'index.html');
-
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff' };
-
-// Long editor document + tall preview blocks give both panes >= 4000px of
-// scrollable height so scrollTop=4000 is a real offset, not clamped to 0.
 const longMd = Array.from({ length: 800 }, (_, i) => '## 标题 ' + i + '\n\n段落内容 ' + i + '\n').join('');
 const stateScript = `<script>
 window.__modeScroll = {};
@@ -27,7 +10,7 @@ window.__modeScroll = {};
 const stubs = stateScript + runtimeStub(`{
   'App.ForceQuit': () => {},
   'App.GetCSS': () => '',
-  'App.GetSettings': () => ({ Theme:'dark', Wrap:true, Math:true, PreviewFont:'Cascadia Code', WindowWidth:1280, WindowHeight:800, WindowMaximized:false }),
+  'App.GetSettings': () => ({ theme:'dark', wrap:true, math:true, previewFont:'Cascadia Code', windowWidth:1280, windowHeight:800, windowMaximized:false }),
   'App.GetStartupFile': () => 'test.md',
   'App.LoadFile': () => ${JSON.stringify(longMd)},
   'App.SaveFile': () => {},
@@ -35,6 +18,7 @@ const stubs = stateScript + runtimeStub(`{
   'App.OpenFileDialog': () => '',
   'App.Render': () => Array.from({length: 300}, (_, i) =>
     '<div data-line="' + (i % 50 + 1) + '" style="height:40px">block ' + i + '</div>').join(''),
+  'App.SetWindowState': () => {},
   'App.SetDirty': () => {},
   'App.SetTheme': () => {},
   'App.SetWrap': () => {},
@@ -52,13 +36,17 @@ const scenario = `<script>
   pre.id = 'modescroll-result';
   const report = (txt) => { pre.textContent = 'MODESCROLL ' + txt; document.body.appendChild(pre); };
   try {
+    for (let i = 0; i < 400; i++) {
+      if (document.querySelector('.cm-content') && document.querySelector('[data-mode="preview"]')) break;
+      await wait(25);
+    }
+    // Editor mode defers preview rendering; switch to preview first.
+    document.querySelector('[data-mode="preview"]').click();
     let frame;
     for (let i = 0; i < 400; i++) {
-      // The iframe does not exist until the bundle builds the UI, so re-query
-      // it inside the wait loop.
       frame = document.getElementById('preview');
       const fr = frame && frame.contentDocument;
-      if (document.querySelector('.cm-content') && fr && fr.getElementById('md-content') && fr.querySelector('[data-line]')) break;
+      if (fr && fr.getElementById('md-content') && fr.querySelector('[data-line]')) break;
       await wait(25);
     }
     if (!frame?.contentDocument?.scrollingElement) throw new Error('preview iframe never became ready');
@@ -88,17 +76,10 @@ const scenario = `<script>
     await cycle('split-editor-split', 'split', 'editor', 'split');
     await cycle('preview-split-preview', 'preview', 'split', 'preview');
 
-    // Editor scroll: the CodeMirror scroller keeps its offset across
-    // display:none (plain overflow div, unlike an iframe document).
     {
       const scroller = document.querySelector('.cm-editor .cm-scroller');
       document.querySelector('[data-mode="editor"]').click();
       await wait(60);
-      // Position the view through CodeMirror's own scrolling contract: writing
-      // scroller.scrollTop directly leaves CodeMirror's viewport unaware of the
-      // new offset, and the next measure then re-anchors the view. dispatch()
-      // is how a scroll is represented to the editor, and the effect lands on
-      // the following measure, so wait for it before reading the offset.
       const view = document.querySelector('.cm-content')?.cmTile?.root?.view;
       if (!view) throw new Error('cannot reach the CodeMirror view');
       view.dispatch({ selection: { anchor: view.state.doc.line(400).from }, scrollIntoView: true });
@@ -107,7 +88,6 @@ const scenario = `<script>
       const before = scroller.scrollTop;
       document.querySelector('[data-mode="preview"]').click();
       await wait(80);
-      // Assert the switch actually happened, like the three preview cycles do.
       const paneCls = document.querySelector('main.pane').className;
       const editorHidden = getComputedStyle(document.querySelector('.editor-col')).display === 'none';
       document.querySelector('[data-mode="editor"]').click();
@@ -126,41 +106,8 @@ const scenario = `<script>
 })();
 </script>`;
 
-let html = fs.readFileSync(HTML, 'utf8');
-html = html.replace('<script src="./app.js"></script>', stubs + scenario + '<script src="./app.js"></script>');
-
-const server = http.createServer((req, res) => {
-  const url = req.url.split('?')[0];
-  if (url === '/' || url === '/index.html') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(html);
-    return;
-  }
-  const cand = path.join(DIST, url.replace(/^\//, ''));
-  if (!cand.startsWith(DIST) || !fs.existsSync(cand)) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'Content-Type': types[path.extname(cand)] || 'application/octet-stream' });
-  fs.createReadStream(cand).pipe(res);
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const port = server.address().port;
-
-const chrome = process.env.CHROME_BIN || 'google-chrome';
-const child = spawn(chrome, [
-  '--headless=new', '--disable-gpu', '--no-first-run',
-  '--virtual-time-budget=20000', '--dump-dom', `http://127.0.0.1:${port}/`,
-], { stdio: ['ignore', 'pipe', 'ignore'] });
-
-child.on('error', (err) => {
-  console.error(`failed to launch ${chrome}: ${err.message}`);
-  server.close();
-  process.exit(1);
-});
-
-let out = '';
-child.stdout.on('data', (d) => { out += d; });
-child.on('close', () => {
-  server.close();
-  const m = out.match(/<pre id="modescroll-result">([^<]*)</);
-  console.log(m ? m[1] : 'no result; tail: ' + JSON.stringify(out.slice(-400)));
-  process.exit(m && m[1].includes('ALL PASS') && !m[1].includes('=> FAIL') ? 0 : 1);
+await runHeadlessCheck({
+  inject: stubs + scenario,
+  resultId: 'modescroll-result',
+  budgetMs: 20000,
 });

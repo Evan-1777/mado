@@ -24,8 +24,7 @@ export interface Host {
   setWrap(wrap: boolean): Promise<void>;
   setMath(math: boolean): Promise<void>;
   setPreviewFont(font: string): Promise<void>;
-  setWindowSize(width: number, height: number): Promise<void>;
-  setWindowMaximized(maximized: boolean): Promise<void>;
+  setWindowState(width: number, height: number, maximized: boolean): Promise<void>;
   showWindow(): Promise<void>;
   setClipboard(text: string): Promise<void>;
   getStartupFile(): Promise<string>;
@@ -46,15 +45,17 @@ export interface Host {
 }
 
 const NOOP = () => {};
+const noopAsync = () => Promise.resolve();
+const emptyAsync = () => Promise.resolve('');
 
 const DEFAULT_SETTINGS: Settings = {
-  Theme: 'dark',
-  Wrap: true,
-  Math: true,
-  PreviewFont: 'Cascadia Code',
-  WindowWidth: 1280,
-  WindowHeight: 800,
-  WindowMaximized: false,
+  theme: 'dark',
+  wrap: true,
+  math: true,
+  previewFont: 'Cascadia Code',
+  windowWidth: 1280,
+  windowHeight: 800,
+  windowMaximized: false,
 };
 
 // Keep in sync with settings.DefaultPreviewFont (Go side).
@@ -74,27 +75,7 @@ function fallbackRender(md: string): string {
 }
 
 const desktopHost: Host = {
-  loadFile: (path) => App.loadFile(path),
-  saveFile: (path, content) => App.saveFile(path, content),
-  render: (md) => App.render(md),
-  getCSS: () => App.getCSS(),
-  getThemeCSS: (themeName) => App.getThemeCSS(themeName),
-  getSettings: () => App.getSettings(),
-  setTheme: (themeName) => App.setTheme(themeName),
-  setWrap: (wrap) => App.setWrap(wrap),
-  setMath: (math) => App.setMath(math),
-  setPreviewFont: (font) => App.setPreviewFont(font),
-  setWindowSize: (width, height) => App.setWindowSize(width, height),
-  setWindowMaximized: (maximized) => App.setWindowMaximized(maximized),
-  showWindow: () => App.showWindow(),
-  setClipboard: (text) => App.setClipboard(text),
-  getStartupFile: () => App.getStartupFile(),
-  setDirty: (dirty) => App.setDirty(dirty),
-  forceQuit: () => App.forceQuit(),
-  openFileDialog: () => App.openFileDialog(),
-  saveFileDialog: () => App.saveFileDialog(),
-  saveHtmlFileDialog: (defaultFilename) => App.saveHtmlFileDialog(defaultFilename),
-  saveHtmlFile: (path, content) => App.saveHtmlFile(path, content),
+  ...App,
   minimize: () => currentWindow.minimize(),
   maximize: () => currentWindow.maximize(),
   unmaximize: () => currentWindow.unmaximize(),
@@ -106,30 +87,29 @@ const desktopHost: Host = {
 };
 
 const browserHost: Host = {
-  loadFile: () => Promise.resolve(''),
-  saveFile: () => Promise.resolve(),
+  loadFile: emptyAsync,
+  saveFile: noopAsync,
   render: (md) => Promise.resolve(fallbackRender(md)),
-  getCSS: () => Promise.resolve(''),
-  getThemeCSS: () => Promise.resolve(''),
+  getCSS: emptyAsync,
+  getThemeCSS: emptyAsync,
   getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-  setTheme: () => Promise.resolve(),
-  setWrap: () => Promise.resolve(),
-  setMath: () => Promise.resolve(),
-  setPreviewFont: () => Promise.resolve(),
-  setWindowSize: () => Promise.resolve(),
-  setWindowMaximized: () => Promise.resolve(),
-  showWindow: () => Promise.resolve(),
+  setTheme: noopAsync,
+  setWrap: noopAsync,
+  setMath: noopAsync,
+  setPreviewFont: noopAsync,
+  setWindowState: noopAsync,
+  showWindow: noopAsync,
   setClipboard: (text) => navigator.clipboard?.writeText(text).catch(NOOP) ?? Promise.resolve(),
-  getStartupFile: () => Promise.resolve(''),
-  setDirty: () => Promise.resolve(),
-  forceQuit: () => Promise.resolve(),
-  openFileDialog: () => Promise.resolve(''),
-  saveFileDialog: () => Promise.resolve(''),
-  saveHtmlFileDialog: () => Promise.resolve(''),
-  saveHtmlFile: () => Promise.resolve(),
-  minimize: () => Promise.resolve(),
-  maximize: () => Promise.resolve(),
-  unmaximize: () => Promise.resolve(),
+  getStartupFile: emptyAsync,
+  setDirty: noopAsync,
+  forceQuit: noopAsync,
+  openFileDialog: emptyAsync,
+  saveFileDialog: emptyAsync,
+  saveHtmlFileDialog: emptyAsync,
+  saveHtmlFile: noopAsync,
+  minimize: noopAsync,
+  maximize: noopAsync,
+  unmaximize: noopAsync,
   isMaximized: () => Promise.resolve(false),
   setTitle: (title) => {
     document.title = title;

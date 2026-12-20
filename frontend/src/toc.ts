@@ -16,30 +16,41 @@ export function parseToc(markdownText: string): TocNode[] {
   let fenceLength = 0;
   let nextId = 0;
 
-  for (const [lineIndex, line] of markdownText.replace(/\r\n/g, '\n').split('\n').entries()) {
+  let start = 0;
+  let lineIndex = 0;
+  while (start <= markdownText.length) {
+    let end = markdownText.indexOf('\n', start);
+    const hasMore = end !== -1;
+    if (!hasMore) end = markdownText.length;
+    const rawEnd = end > start && markdownText.charCodeAt(end - 1) === 13 ? end - 1 : end;
+    const line = markdownText.slice(start, rawEnd);
+    start = end + 1;
+
     const marker = fencePattern.exec(line);
     if (fenceChar) {
       if (marker && marker[1][0] === fenceChar && marker[1].length >= fenceLength && /^[ \t]*$/.test(marker[2])) {
         fenceChar = '';
         fenceLength = 0;
       }
-      continue;
-    }
-    if (marker) {
+    } else if (marker) {
       fenceChar = marker[1][0];
       fenceLength = marker[1].length;
-      continue;
+    } else {
+      const heading = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line);
+      if (heading) {
+        const text = heading[2].replace(/[ \t]+#{2,}[ \t]*$/, '').trim();
+        if (text) {
+          const node: TocNode = { id: nextId++, level: heading[1].length, text, line: lineIndex, children: [], expanded: true };
+          while (stack.length > 0 && stack[stack.length - 1].level >= node.level) stack.pop();
+          if (stack.length > 0) stack[stack.length - 1].children.push(node);
+          else roots.push(node);
+          stack.push(node);
+        }
+      }
     }
 
-    const heading = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line);
-    if (!heading) continue;
-    const text = heading[2].replace(/[ \t]+#{2,}[ \t]*$/, '').trim();
-    if (!text) continue;
-    const node: TocNode = { id: nextId++, level: heading[1].length, text, line: lineIndex, children: [], expanded: true };
-    while (stack.length > 0 && stack[stack.length - 1].level >= node.level) stack.pop();
-    if (stack.length > 0) stack[stack.length - 1].children.push(node);
-    else roots.push(node);
-    stack.push(node);
+    lineIndex++;
+    if (!hasMore) break;
   }
   return roots;
 }

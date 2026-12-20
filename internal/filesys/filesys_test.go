@@ -1,7 +1,6 @@
 package filesys
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -146,77 +145,5 @@ func TestWriteFileSymlink(t *testing.T) {
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("failed write replaced dangling symlink")
-	}
-}
-
-func withTempStore(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	p := filepath.Join(dir, "settings.json")
-	orig := storePath
-	storePath = func() (string, error) {
-		return p, nil
-	}
-	t.Cleanup(func() {
-		storePath = orig
-	})
-	return p
-}
-
-// TestSetLastFileCreatesStore verifies SetLastFile creates the store file when
-// it does not exist yet.
-func TestSetLastFileCreatesStore(t *testing.T) {
-	p := withTempStore(t)
-
-	if err := SetLastFile("/a.md"); err != nil {
-		t.Fatalf("SetLastFile: %v", err)
-	}
-
-	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatalf("read store: %v", err)
-	}
-	var store map[string]any
-	if err := json.Unmarshal(data, &store); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if store["lastfile"] != "/a.md" {
-		t.Fatalf("lastfile = %v, want /a.md", store["lastfile"])
-	}
-}
-
-// TestPreserveSettingsKeysOnSetLastFile verifies SetLastFile preserves boolean settings keys.
-func TestPreserveSettingsKeysOnSetLastFile(t *testing.T) {
-	p := withTempStore(t)
-	initial := map[string]any{
-		"theme": "light",
-		"wrap":  false,
-		"math":  true,
-	}
-	b, err := json.Marshal(initial)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if err := os.WriteFile(p, b, 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	if err := SetLastFile("/a.md"); err != nil {
-		t.Fatalf("SetLastFile: %v", err)
-	}
-
-	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	var store map[string]any
-	if err := json.Unmarshal(data, &store); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if store["lastfile"] != "/a.md" {
-		t.Fatalf("lastfile = %v, want /a.md", store["lastfile"])
-	}
-	if store["theme"] != "light" || store["wrap"] != false || store["math"] != true {
-		t.Fatalf("settings keys altered: %+v", store)
 	}
 }
