@@ -933,9 +933,9 @@ body {
   align-items: center;
   justify-content: center;
   padding: var(--ui-space-4);
-  background: var(--ui-glass-surface);
-  backdrop-filter: blur(var(--ui-glass-blur));
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur));
+  background: color-mix(in oklch, var(--ui-surface-canvas) 78%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   pointer-events: none;
   animation: fade-in var(--ui-motion-duration-fast) var(--ui-motion-easing-standard);
 }
@@ -945,10 +945,12 @@ body {
 }
 
 .drop-overlay-card {
-  width: 100%;
-  height: 100%;
+  width: min(360px, 100%);
+  padding: var(--ui-space-6) var(--ui-space-8);
+  background: var(--ui-surface-elevated);
   border: 1.5px dashed var(--ui-border-strong);
   border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-shadow-float);
   display: flex;
   flex-direction: column;
   align-items: center;

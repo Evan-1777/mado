@@ -170,13 +170,16 @@ const scenario = `<script>
       state.savedPath === '/tmp/export_result.html' &&
       state.dialogName === 'test.html' &&
       state.themeCssCalls.includes('light') &&
-      statusEl.textContent.includes('已导出为 HTML: export_result.html');
+      statusEl.textContent.includes('已导出: export_result.html');
     results.push({ name: 'export-success-html', ok: htmlValid });
 
     state.savedHtml = '';
     state.savedPath = '';
     state.cancelDialog = true;
-    exportBtn.click();
+    document.getElementById('btn-more').click();
+    await waitFor(() => !document.getElementById('more-menu').hidden);
+    [...document.querySelectorAll('#more-menu .dropdown-item')]
+      .find((el) => el.textContent.includes('导出 HTML'))?.click();
     await waitFor(() => exportDialog.open);
     submitBtn.click();
     await waitFor(() => !submitBtn.disabled, 5000);
@@ -188,7 +191,10 @@ const scenario = `<script>
 
     state.cancelDialog = false;
     state.failDialog = true;
-    exportBtn.click();
+    document.getElementById('btn-more').click();
+    await waitFor(() => !document.getElementById('more-menu').hidden);
+    [...document.querySelectorAll('#more-menu .dropdown-item')]
+      .find((el) => el.textContent.includes('导出 HTML'))?.click();
     await waitFor(() => exportDialog.open);
     submitBtn.click();
     await waitFor(() => !submitBtn.disabled, 5000);

@@ -745,6 +745,11 @@ async function init(): Promise<void> {
     e.preventDefault();
   });
   window.addEventListener('dragleave', (e) => {
+    if (dragDepth > 0 && e.relatedTarget === null) {
+      dragDepth = 0;
+      shell.dropOverlay.hidden = true;
+      return;
+    }
     if (!hasFiles(e)) return;
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) shell.dropOverlay.hidden = true;
