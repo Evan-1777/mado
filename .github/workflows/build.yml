@@ -50,7 +50,7 @@ jobs:
       # mygo build runs buildCommand (npm --prefix frontend run build) itself,
       # then compiles the app with the frontend embedded through its overlay.
       - name: Build
-        run: go run github.com/egoist/mygo/cmd/mygo@v0.7.4 build -platform windows/amd64
+        run: go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build -platform windows/amd64
         env:
           GOFLAGS: -buildvcs=false
 

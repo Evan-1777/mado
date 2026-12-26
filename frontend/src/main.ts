@@ -1,14 +1,32 @@
 import './style.css';
 
-/* Top-level coordinator: owns the document state, wires the modules together
-   and runs the no-flash startup sequence. Everything with its own lifecycle
-   lives in a module; this file only decides what happens when. */
+/* Top-level coordinator: owns document state, wires all modules together, and
+   runs the no-flash startup sequence. */
 
 import { DEFAULT_PREVIEW_FONT, host } from './bridge';
 import { mountAppShell, type PaneMode } from './dom';
-import { createEditor, type Editor, type ThemeName } from './editor';
-import { ICON_MAXIMIZE, ICON_RESTORE } from './icons';
+import { createEditor, type Editor, type EditorMetrics, type ThemeName } from './editor';
+import {
+  ICON_CHECK,
+  ICON_EXPORT,
+  ICON_MATH,
+  ICON_MAXIMIZE,
+  ICON_MODE_EDITOR,
+  ICON_MODE_PREVIEW,
+  ICON_MODE_SPLIT,
+  ICON_NEW,
+  ICON_OPEN,
+  ICON_REPLACE,
+  ICON_RESTORE,
+  ICON_SAVE,
+  ICON_SEARCH_MD,
+  ICON_SETTINGS,
+  ICON_THEME_MOON,
+  ICON_THEME_SUN,
+  ICON_WRAP,
+} from './icons';
 import { baseName, createModals, type Modals, type StatusKind } from './modals';
+import { createCommandPalette, type PaletteItem } from './palette';
 import { createPreview, type Preview } from './preview';
 import { createRenderScheduler } from './renderScheduler';
 import { createTocView } from './tocView';
@@ -24,15 +42,18 @@ const app = document.getElementById('app');
 if (!app) throw new Error('#app container missing from index.html');
 const shell = mountAppShell(app);
 
-// Both reads are independent; kick them off immediately before awaiting setup
-// so startup IPC overlaps with DOM parsing and the load event.
+// Both reads are independent; start them immediately before awaiting setup.
 const settingsPromise = Promise.resolve().then(() => host.getSettings());
 const startupFilePromise = Promise.resolve().then(() => host.getStartupFile()).catch(() => '');
 
+function applyRootAppearance(theme: ThemeName): void {
+  const root = document.documentElement;
+  root.dataset.theme = 'mono';
+  root.dataset.appearance = theme;
+  root.classList.toggle('dark', theme === 'dark');
+}
+
 async function init(): Promise<void> {
-  // The window is created hidden. Waiting for the document to load before
-  // revealing it makes the first visible frame the finished UI rather than a
-  // blank webview surface.
   const pageLoaded = document.readyState === 'complete'
     ? Promise.resolve()
     : new Promise<void>((resolve) => {
@@ -60,9 +81,8 @@ async function init(): Promise<void> {
     console.error('init: settings failed', err);
   }
 
-  // Apply persisted theme and window chrome before creating CodeMirror so the
-  // editor initializes once with the real theme instead of reconfiguring.
-  document.documentElement.dataset.theme = currentTheme;
+  applyRootAppearance(currentTheme);
+  document.documentElement.dataset.windowActive = String(host.windowActive());
   shell.app.classList.toggle('maximised', initialMaximised);
   shell.winMax.innerHTML = initialMaximised ? ICON_RESTORE : ICON_MAXIMIZE;
 
@@ -70,25 +90,27 @@ async function init(): Promise<void> {
 
   let currentFile = '';
   let dirty = false;
-  // Guards against out-of-order render responses: only the newest request writes.
   let renderVersion = 0;
   let previewCss = '';
-  // Preview skipped while hidden (Editor mode): the first switch to Preview or
-  // Split renders it once and clears the flag.
   let previewStale = true;
   let windowStateTimer: number | null = null;
   let closePending = false;
   let resizeSyncTimer: number | null = null;
+  let activeMode: PaneMode = 'editor';
+  let moreMenuOpen = false;
+  let dragDepth = 0;
 
   const isPreviewVisible = (): boolean => !shell.pane.classList.contains('editor-only');
 
-  const currentMode = (): PaneMode => {
-    if (shell.pane.classList.contains('editor-only')) return 'editor';
-    if (shell.pane.classList.contains('preview-only')) return 'preview';
-    return 'split';
-  };
+  const currentMode = (): PaneMode => activeMode;
 
-  // ---------------------------------------------------------------- status
+  // --------------------------------------------------------- metrics & status
+
+  function updateMetrics(m: EditorMetrics): void {
+    shell.metricCursor.textContent = `Ln ${m.line}, Col ${m.col}`;
+    shell.metricWords.textContent = `${m.words} 字`;
+    shell.metricLines.textContent = `${m.lines} 行`;
+  }
 
   function reportStatus(text: string, kind: StatusKind): void {
     shell.statusText.textContent = text;
@@ -98,12 +120,32 @@ async function init(): Promise<void> {
   }
 
   function setDirty(v: boolean): void {
+    shell.dirtyDot.hidden = !v;
+    shell.saveBtn.classList.toggle('has-dirty', v);
     shell.status.classList.toggle('unsaved', v);
     shell.status.classList.toggle('stealth', !v);
     shell.status.classList.remove('error');
-    if (dirty === v) return; // edge-triggered: only notify the host on transitions
+    if (v) shell.statusText.textContent = '未保存';
+    if (dirty === v) return;
     dirty = v;
     void host.setDirty(v);
+  }
+
+  // ----------------------------------------------------- sliding mode thumb
+
+  function positionModeThumb(mode: PaneMode, animate = true): void {
+    const btn = shell.modeButtons[mode];
+    if (!btn) return;
+    const x = btn.offsetLeft;
+    const w = btn.offsetWidth;
+    if (w <= 0) return;
+    if (!animate) shell.modeThumb.style.transition = 'none';
+    shell.modeThumb.style.width = `${w}px`;
+    shell.modeThumb.style.transform = `translateX(${x}px)`;
+    if (!animate) {
+      void shell.modeThumb.offsetWidth;
+      shell.modeThumb.style.transition = '';
+    }
   }
 
   // --------------------------------------------------------------- modules
@@ -117,7 +159,6 @@ async function init(): Promise<void> {
     try {
       await host.setClipboard(text);
     } catch {
-      // The native Win32 pipe is best effort; the page clipboard is the fallback.
       await navigator.clipboard?.writeText(text);
     }
   }
@@ -127,25 +168,57 @@ async function init(): Promise<void> {
     return host.getCSS();
   }
 
-  // Application shortcuts are dispatched here so they stay reachable in Editor,
-  // Preview and Split mode and while the preview frame has focus. A modifier key
-  // and no Alt keep them clear of typing and of the browser's own editing keys;
-  // an open modal swallows the rest instead of stacking a second dialog.
+  function ensureEditorVisibleForSearch(replace: boolean): void {
+    if (currentMode() === 'preview') setMode('split');
+    if (replace) editor.openReplace();
+    else editor.openFind();
+  }
+
+  function closeMoreMenu(): void {
+    if (!moreMenuOpen) return;
+    moreMenuOpen = false;
+    shell.moreMenu.hidden = true;
+    shell.moreBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  // Application shortcuts stay reachable in Editor, Preview and Split modes.
   function handleGlobalKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && moreMenuOpen) {
+      e.preventDefault();
+      closeMoreMenu();
+      shell.moreBtn.focus();
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     const plain = !e.shiftKey;
+    const isPalette = plain && key === 'k';
     const isSave = plain && key === 's';
     const isOpen = (plain && key === 'o') || (e.shiftKey && key === 'p');
     const isNew = plain && key === 'n';
     const isExport = (plain && key === 'p') || (e.shiftKey && key === 'e');
-    if (!isSave && !isOpen && !isNew && !isExport) return;
-    e.preventDefault(); // Ctrl+P/Ctrl+S would otherwise open the WebView's own UI
+    const isFind = plain && key === 'f';
+    const isReplace = plain && key === 'h';
+    if (!isPalette && !isSave && !isOpen && !isNew && !isExport && !isFind && !isReplace) return;
+
+    e.preventDefault();
+    closeMoreMenu();
+
+    if (isPalette) {
+      if (palette.isOpen()) {
+        palette.close();
+      } else if (!modals.isAnyOpen()) {
+        palette.open();
+      }
+      return;
+    }
     if (modals.isAnyOpen()) return;
     if (isSave) void saveCurrent();
     else if (isOpen) void openFile();
     else if (isNew) void newFile();
-    else modals.openExport();
+    else if (isExport) modals.openExport();
+    else if (isFind) ensureEditorVisibleForSearch(false);
+    else if (isReplace) ensureEditorVisibleForSearch(true);
   }
 
   const preview: Preview = createPreview(shell.previewIframe, shell.previewEmpty, {
@@ -164,15 +237,18 @@ async function init(): Promise<void> {
       }
       renderScheduler.schedule();
     },
+    onMetrics: updateMetrics,
   }, { theme: currentTheme, wrap });
 
-  const tocView = createTocView(shell, (node: TocNode) => {
+  const jumpToHeading = (node: TocNode): void => {
     if (currentMode() === 'editor') {
       editor.jumpAndFocusLine(node.line + 1);
       return;
     }
     preview.scrollToLine(node.line + 1);
-  });
+  };
+
+  const tocView = createTocView(shell, jumpToHeading);
 
   const modals: Modals = createModals({
     getMarkdown: () => editor.getDoc(),
@@ -199,7 +275,7 @@ async function init(): Promise<void> {
     },
     applyPreviewFont: (font) => {
       currentPreviewFont = font;
-      previewCss = ''; // the preview follows the font
+      previewCss = '';
       if (isPreviewVisible()) void refreshPreview();
       else previewStale = true;
     },
@@ -208,14 +284,155 @@ async function init(): Promise<void> {
   });
   modals.syncSettingsUI();
 
-  // ---------------------------------------------------------- theme & wrap
+  function buildCommands(): PaletteItem[] {
+    return [
+      { id: 'cmd-new', group: '命令', label: '新建文档', shortcut: 'Ctrl+N', icon: ICON_NEW, keywords: 'new create 新建', run: () => { void newFile(); } },
+      { id: 'cmd-open', group: '命令', label: '打开文件', shortcut: 'Ctrl+O', icon: ICON_OPEN, keywords: 'open file 打开', run: () => { void openFile(); } },
+      { id: 'cmd-save', group: '命令', label: '保存文档', shortcut: 'Ctrl+S', icon: ICON_SAVE, keywords: 'save 保存', run: () => { void saveCurrent(); } },
+      { id: 'cmd-export', group: '命令', label: '导出 HTML', shortcut: 'Ctrl+Shift+E', icon: ICON_EXPORT, keywords: 'export html pdf 导出 打印', run: () => modals.openExport() },
+      { id: 'cmd-find', group: '命令', label: '查找', shortcut: 'Ctrl+F', icon: ICON_SEARCH_MD, keywords: 'find search 查找 搜索', run: () => ensureEditorVisibleForSearch(false) },
+      { id: 'cmd-replace', group: '命令', label: '替换', shortcut: 'Ctrl+H', icon: ICON_REPLACE, keywords: 'replace 替换', run: () => ensureEditorVisibleForSearch(true) },
+      { id: 'cmd-mode-editor', group: '命令', label: '切换为编辑视图', icon: ICON_MODE_EDITOR, keywords: 'editor view mode 编辑', run: () => setMode('editor') },
+      { id: 'cmd-mode-preview', group: '命令', label: '切换为预览视图', icon: ICON_MODE_PREVIEW, keywords: 'preview view mode 预览', run: () => setMode('preview') },
+      { id: 'cmd-mode-split', group: '命令', label: '切换为分栏视图', icon: ICON_MODE_SPLIT, keywords: 'split view mode 分栏', run: () => setMode('split') },
+      {
+        id: 'cmd-theme',
+        group: '命令',
+        label: currentTheme === 'dark' ? '切换为浅色主题' : '切换为深色主题',
+        icon: currentTheme === 'dark' ? ICON_THEME_SUN : ICON_THEME_MOON,
+        keywords: 'theme dark light 主题 深色 浅色',
+        run: () => { void toggleTheme(); },
+      },
+      {
+        id: 'cmd-wrap',
+        group: '命令',
+        label: wrap ? '关闭自动换行' : '开启自动换行',
+        icon: ICON_WRAP,
+        keywords: 'wrap 换行',
+        run: () => { void toggleWrap(); },
+      },
+      {
+        id: 'cmd-math',
+        group: '命令',
+        label: math ? '关闭公式渲染' : '开启公式渲染',
+        icon: ICON_MATH,
+        keywords: 'math katex latex 公式',
+        run: () => { void toggleMath(); },
+      },
+      { id: 'cmd-toc', group: '命令', label: tocView.isDrawerVisible() ? '折叠目录' : '展开目录', icon: ICON_MODE_EDITOR, keywords: 'toc outline sidebar 目录 大纲', run: () => shell.tocCollapse.click() },
+      { id: 'cmd-settings', group: '命令', label: '打开设置', icon: ICON_SETTINGS, keywords: 'settings preferences 设置 偏好', run: () => modals.openSettings() },
+    ];
+  }
+
+  const palette = createCommandPalette({
+    getCommands: buildCommands,
+    getHeadings: () => tocView.getHeadings(),
+    onJumpHeading: jumpToHeading,
+  });
+
+  // ------------------------------------------------------------- more menu
+
+  type MenuEntry =
+    | { sep: true }
+    | { sep?: false; label: string; icon: string; shortcut?: string; checked?: boolean; run(): void };
+
+  function buildMenuEntries(): MenuEntry[] {
+    return [
+      { label: '新建', icon: ICON_NEW, shortcut: 'Ctrl+N', run: () => { void newFile(); } },
+      { label: '打开', icon: ICON_OPEN, shortcut: 'Ctrl+O', run: () => { void openFile(); } },
+      { label: '保存', icon: ICON_SAVE, shortcut: 'Ctrl+S', run: () => { void saveCurrent(); } },
+      { sep: true },
+      { label: '查找', icon: ICON_SEARCH_MD, shortcut: 'Ctrl+F', run: () => ensureEditorVisibleForSearch(false) },
+      { label: '替换', icon: ICON_REPLACE, shortcut: 'Ctrl+H', run: () => ensureEditorVisibleForSearch(true) },
+      { label: '导出 HTML', icon: ICON_EXPORT, shortcut: 'Ctrl+Shift+E', run: () => modals.openExport() },
+      { sep: true },
+      {
+        label: currentTheme === 'dark' ? '浅色主题' : '深色主题',
+        icon: currentTheme === 'dark' ? ICON_THEME_SUN : ICON_THEME_MOON,
+        run: () => { void toggleTheme(); },
+      },
+      { label: '自动换行', icon: ICON_WRAP, checked: wrap, run: () => { void toggleWrap(); } },
+      { label: '公式渲染', icon: ICON_MATH, checked: math, run: () => { void toggleMath(); } },
+      { sep: true },
+      { label: '设置', icon: ICON_SETTINGS, run: () => modals.openSettings() },
+    ];
+  }
+
+  function renderMoreMenu(): void {
+    const entries = buildMenuEntries();
+    shell.moreMenu.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const entry of entries) {
+      if (entry.sep) {
+        const div = document.createElement('div');
+        div.className = 'dropdown-sep';
+        div.setAttribute('role', 'separator');
+        frag.appendChild(div);
+        continue;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dropdown-item';
+      btn.setAttribute('role', entry.checked !== undefined ? 'menuitemcheckbox' : 'menuitem');
+      if (entry.checked !== undefined) btn.setAttribute('aria-checked', String(entry.checked));
+
+      const icon = document.createElement('span');
+      icon.className = 'dropdown-item-icon';
+      icon.innerHTML = entry.icon;
+
+      const label = document.createElement('span');
+      label.className = 'dropdown-item-label';
+      label.textContent = entry.label;
+
+      btn.append(icon, label);
+
+      if (entry.checked !== undefined) {
+        const tick = document.createElement('span');
+        tick.className = 'dropdown-item-check';
+        tick.innerHTML = entry.checked ? ICON_CHECK : '';
+        btn.appendChild(tick);
+      } else if (entry.shortcut) {
+        const kbd = document.createElement('span');
+        kbd.className = 'dropdown-item-shortcut';
+        kbd.textContent = entry.shortcut;
+        btn.appendChild(kbd);
+      }
+
+      btn.addEventListener('click', () => {
+        closeMoreMenu();
+        entry.run();
+      });
+      frag.appendChild(btn);
+    }
+    shell.moreMenu.appendChild(frag);
+  }
+
+  function openMoreMenu(): void {
+    if (modals.isAnyOpen()) return;
+    renderMoreMenu();
+    const rect = shell.moreBtn.getBoundingClientRect();
+    shell.moreMenu.hidden = false;
+    shell.moreMenu.style.top = `${rect.bottom + 6}px`;
+    shell.moreMenu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+    shell.moreBtn.setAttribute('aria-expanded', 'true');
+    moreMenuOpen = true;
+    const first = shell.moreMenu.querySelector<HTMLButtonElement>('.dropdown-item');
+    first?.focus();
+  }
+
+  function toggleMoreMenu(): void {
+    if (moreMenuOpen) closeMoreMenu();
+    else openMoreMenu();
+  }
+
+  // ---------------------------------------------------------- theme & prefs
 
   function applyTheme(theme: ThemeName, refresh = true): void {
     currentTheme = theme;
-    document.documentElement.dataset.theme = theme;
+    applyRootAppearance(theme);
     modals.syncSettingsUI();
     editor.applyTheme(theme);
-    previewCss = ''; // the preview follows the theme
+    previewCss = '';
     if (!refresh) return;
     if (isPreviewVisible()) void refreshPreview();
     else previewStale = true;
@@ -224,10 +441,12 @@ async function init(): Promise<void> {
   function applyWrap(on: boolean): void {
     wrap = on;
     editor.applyWrap(on);
+    modals.syncSettingsUI();
   }
 
   function applyMath(on: boolean): void {
     math = on;
+    modals.syncSettingsUI();
     if (isPreviewVisible()) void refreshPreview();
     else previewStale = true;
   }
@@ -242,6 +461,26 @@ async function init(): Promise<void> {
     }
   }
 
+  async function toggleWrap(): Promise<void> {
+    const next = !wrap;
+    try {
+      await host.setWrap(next);
+      applyWrap(next);
+    } catch (err) {
+      console.error('SetWrap failed', err);
+    }
+  }
+
+  async function toggleMath(): Promise<void> {
+    const next = !math;
+    try {
+      await host.setMath(next);
+      applyMath(next);
+    } catch (err) {
+      console.error('SetMath failed', err);
+    }
+  }
+
   // ------------------------------------------------------------- rendering
 
   async function refreshPreview(): Promise<void> {
@@ -249,7 +488,7 @@ async function init(): Promise<void> {
     const version = ++renderVersion;
     try {
       const [html, css] = await Promise.all([host.render(md), cssForTheme()]);
-      if (version !== renderVersion) return; // superseded by newer input
+      if (version !== renderVersion) return;
       previewCss = css;
       preview.write(html, css, math);
       tocView.update(md);
@@ -288,8 +527,6 @@ async function init(): Promise<void> {
 
   async function openPath(path: string): Promise<void> {
     try {
-      // The unsaved guard runs before LoadFile so cancelling leaves the
-      // title and the current document untouched.
       if (!(await confirmDiscard())) return;
       const content = await host.loadFile(path);
       await loadContent(path, content);
@@ -313,7 +550,6 @@ async function init(): Promise<void> {
   async function saveCurrent(): Promise<boolean> {
     let path = currentFile;
     if (!path) {
-      // Untitled document: ask where to save. Cancelling aborts the save.
       path = await host.saveFileDialog();
       if (!path) return false;
     }
@@ -344,8 +580,6 @@ async function init(): Promise<void> {
       await refreshPreview();
       return;
     }
-    // Editor-only: there is nothing to paint, so the preview stays unmounted and
-    // renders exactly once when the preview column first becomes visible.
     previewStale = true;
     previewCss = '';
     preview.setEmpty(true);
@@ -354,9 +588,9 @@ async function init(): Promise<void> {
   async function confirmDiscard(): Promise<boolean> {
     if (!dirty) return true;
     const choice = await modals.askUnsaved();
-    if (choice === 'no') return true; // discard and proceed
+    if (choice === 'no') return true;
     if (choice === 'cancel') return false;
-    return saveCurrent(); // "yes": proceed only when the save succeeded
+    return saveCurrent();
   }
 
   // ------------------------------------------------------------ close flow
@@ -369,7 +603,7 @@ async function init(): Promise<void> {
       if (choice === 'cancel') return;
       if (choice === 'yes') {
         const saved = await saveCurrent();
-        if (!saved) return; // save failed or Save As was cancelled: keep editing
+        if (!saved) return;
       }
       await flushWindowState();
       void host.forceQuit();
@@ -431,10 +665,8 @@ async function init(): Promise<void> {
   }
 
   function setMode(mode: PaneMode): void {
-    // display:none detaches the frame's viewport and clamps its scroll offset to
-    // zero, so the value is captured while the column is still visible and
-    // written back only after it is shown again.
     if (isPreviewVisible()) preview.captureScrollBeforeHide();
+    activeMode = mode;
     shell.pane.classList.remove('editor-only', 'preview-only');
     if (mode === 'editor') shell.pane.classList.add('editor-only');
     if (mode === 'preview') shell.pane.classList.add('preview-only');
@@ -444,6 +676,7 @@ async function init(): Promise<void> {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     }
+    positionModeThumb(mode, true);
     if (isPreviewVisible()) preview.restoreScrollAfterShow();
     preview.syncGutter(isPreviewVisible());
     if (isPreviewVisible() && previewStale) {
@@ -458,12 +691,38 @@ async function init(): Promise<void> {
 
   window.addEventListener('keydown', handleGlobalKeydown, { capture: true });
 
-  shell.buttons.new.addEventListener('click', () => { void newFile(); });
-  shell.buttons.open.addEventListener('click', () => { void openFile(); });
-  shell.buttons.save.addEventListener('click', () => { void saveCurrent(); });
-  shell.buttons.theme.addEventListener('click', () => { void toggleTheme(); });
-  shell.buttons.export.addEventListener('click', () => modals.openExport());
-  shell.buttons.settings.addEventListener('click', () => modals.openSettings());
+  shell.paletteBtn.addEventListener('click', () => palette.open());
+  shell.saveBtn.addEventListener('click', () => { void saveCurrent(); });
+  shell.moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMoreMenu();
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!moreMenuOpen) return;
+    const target = e.target as Node | null;
+    if (target && (shell.moreMenu.contains(target) || shell.moreBtn.contains(target))) return;
+    closeMoreMenu();
+  });
+
+  shell.moreMenu.addEventListener('keydown', (e) => {
+    const items = [...shell.moreMenu.querySelectorAll<HTMLButtonElement>('.dropdown-item')];
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    }
+  });
 
   for (const mode of MODE_ORDER) {
     shell.modeButtons[mode].addEventListener('click', () => setMode(mode));
@@ -473,10 +732,36 @@ async function init(): Promise<void> {
   shell.winMax.addEventListener('click', () => { void toggleMaximize(); });
   shell.winClose.addEventListener('click', () => { void requestClose(); });
 
-  // A double click on the drag region is handled by the MyGo runtime, which
-  // forwards it to the native caption; the frontend only follows the resulting
-  // resize through syncMaximisedState below.
+  // Drag-and-drop overlay feedback while dragging files over the window.
+  const hasFiles = (e: DragEvent): boolean => Boolean(e.dataTransfer?.types?.includes('Files'));
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    shell.dropOverlay.hidden = false;
+  });
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) shell.dropOverlay.hidden = true;
+  });
+  window.addEventListener('drop', () => {
+    dragDepth = 0;
+    shell.dropOverlay.hidden = true;
+  });
+
+  host.onWindowActive((active) => {
+    document.documentElement.dataset.windowActive = String(active);
+  });
+
   window.addEventListener('resize', () => {
+    positionModeThumb(activeMode, false);
+    if (moreMenuOpen) closeMoreMenu();
+
     if (resizeSyncTimer !== null) window.clearTimeout(resizeSyncTimer);
     resizeSyncTimer = window.setTimeout(() => {
       resizeSyncTimer = null;
@@ -491,19 +776,17 @@ async function init(): Promise<void> {
   });
 
   host.onFileDrop((paths) => {
+    dragDepth = 0;
+    shell.dropOverlay.hidden = true;
     const path = paths.find((candidate) => /\.(md|markdown|mdown|txt)$/i.test(candidate));
     if (path) void openPath(path);
   });
 
   host.onOpenFile((path) => { void openPath(path); });
-
-  // Alt+F4 / taskbar close: the host blocks the close and defers the decision
-  // here while the editor is dirty.
   host.onRequestClose(() => { void handleCloseFlow(); });
 
-  // The UI and the persisted theme are ready: reveal the window before reading
-  // the startup file so opening a document cannot delay the first paint.
   await pageLoaded;
+  positionModeThumb(activeMode, false);
   void host.showWindow();
   try {
     const path = await startupFilePromise;
@@ -515,16 +798,13 @@ async function init(): Promise<void> {
     }
   } catch (err) {
     console.error('init: open failed', err);
-    // Fall back to a blank document; newFile() resets the status line to
-    // Ready, so the failure notice has to be written after it.
     await newFile();
     reportStatus('打开失败', 'error');
   }
+  updateMetrics(editor.getMetrics());
   editor.focus();
 }
 
-// The bundle runs as the last body module; the loading branch covers direct
-// execution (dev server, manual injection) where the document is still parsing.
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', () => { void init(); }, { once: true });
 } else {

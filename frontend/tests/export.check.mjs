@@ -80,12 +80,14 @@ const scenario = `<script>
     const katexBeforeExport = performance.getEntriesByType('resource')
       .some((entry) => entry.name.includes('/chunks/katex-'));
 
-    const exportBtn = document.getElementById('btn-export');
     const exportDialog = document.getElementById('export-dialog');
     const statusEl = document.getElementById('status-text');
     const statusContainer = statusEl.parentElement;
 
-    exportBtn.click();
+    document.getElementById('btn-more').click();
+    await waitFor(() => !document.getElementById('more-menu').hidden);
+    [...document.querySelectorAll('#more-menu .dropdown-item')]
+      .find((el) => el.textContent.includes('导出 HTML'))?.click();
     await waitFor(() => exportDialog.open);
 
     const themeLightBtn = exportDialog.querySelector('[data-theme="light"]');

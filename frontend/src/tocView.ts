@@ -2,7 +2,14 @@
    state across edits, and owns the drawer's width (drag + keyboard). */
 
 import type { AppShell } from './dom';
-import { ICON_CHEVRON_RIGHT, ICON_DRAWER_CLOSE, ICON_DRAWER_OPEN, ICON_EXPAND_MORE } from './icons';
+import {
+  ICON_CHEVRON_RIGHT,
+  ICON_COLLAPSE_ALL,
+  ICON_DRAWER_CLOSE,
+  ICON_DRAWER_OPEN,
+  ICON_EXPAND_ALL,
+  ICON_EXPAND_MORE,
+} from './icons';
 import { flattenToc, parseToc, restoreTocExpansion, type TocNode } from './toc';
 
 export interface TocView {
@@ -10,6 +17,8 @@ export interface TocView {
   update(markdownText: string): void;
   /** Draws the outline a hidden drawer deferred. */
   renderIfDirty(): void;
+  /** Returns flat headings list (flushing deferred markdown if needed). */
+  getHeadings(): TocNode[];
   /** Resets the tree, for a new or freshly opened document. */
   reset(): void;
   isDrawerVisible(): boolean;
@@ -34,7 +43,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
         min: readPx('--toc-w-min', 160),
         max: readPx('--toc-w-max', 420),
       };
-      width = readPx('--toc-w', 256);
+      width = readPx('--toc-w', 240);
     }
     return widthBounds;
   }
@@ -55,14 +64,17 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     const hasParents = all.some((n) => n.children.length > 0);
     if (!hasParents) {
       tocToggleAll.disabled = true;
-      tocToggleAll.textContent = '全部收起';
+      tocToggleAll.innerHTML = ICON_COLLAPSE_ALL;
       tocToggleAll.title = '全部收起';
+      tocToggleAll.setAttribute('aria-label', '全部收起');
       return;
     }
     tocToggleAll.disabled = false;
     const expanded = all.some((n) => n.children.length > 0 && n.expanded);
-    tocToggleAll.textContent = expanded ? '全部收起' : '全部展开';
-    tocToggleAll.title = expanded ? '全部收起' : '全部展开';
+    const label = expanded ? '全部收起' : '全部展开';
+    tocToggleAll.innerHTML = expanded ? ICON_COLLAPSE_ALL : ICON_EXPAND_ALL;
+    tocToggleAll.title = label;
+    tocToggleAll.setAttribute('aria-label', label);
   }
 
   function renderNode(node: TocNode, frag: DocumentFragment): void {
@@ -84,14 +96,14 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
       row.appendChild(spacer);
     }
 
-    const badge = document.createElement('span');
-    badge.className = 'toc-badge';
-    badge.textContent = `H${node.level}`;
-
     const link = document.createElement('span');
     link.className = 'toc-link';
     link.textContent = node.text;
     link.title = node.text;
+
+    const badge = document.createElement('span');
+    badge.className = 'toc-badge';
+    badge.textContent = `H${node.level}`;
 
     row.append(link, badge);
     frag.appendChild(row);
@@ -118,7 +130,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     const next = parseToc(markdownText);
     const all = flattenToc(next);
     const signature = all.map((it) => `${it.level}:${it.line}:${it.text}`).join('\x01');
-    if (signature === lastSignature) return false; // structure unchanged: keep the DOM
+    if (signature === lastSignature) return false;
     lastSignature = signature;
     restoreTocExpansion(roots, next);
     roots = next;
@@ -164,7 +176,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     tocSidebar.classList.toggle('collapsed');
     const collapsed = !isDrawerVisible();
     tocCollapse.innerHTML = collapsed ? ICON_DRAWER_OPEN : ICON_DRAWER_CLOSE;
-    const label = collapsed ? '展开侧栏' : '折叠侧栏';
+    const label = collapsed ? '展开目录' : '折叠目录';
     tocCollapse.title = label;
     tocCollapse.setAttribute('aria-label', label);
     tocCollapse.setAttribute('aria-expanded', String(!collapsed));
@@ -193,7 +205,7 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
     if (!direction) return;
     event.preventDefault();
     ensureWidthBounds();
-    setWidth((width ?? 256) + direction * 16);
+    setWidth((width ?? 240) + direction * 16);
   });
 
   tocCollapse.innerHTML = ICON_DRAWER_OPEN;
@@ -209,6 +221,14 @@ export function createTocView(shell: AppShell, onJump: (node: TocNode) => void):
       if (applyMarkdown(markdownText)) render();
     },
     renderIfDirty: flushPending,
+    getHeadings: () => {
+      if (pendingMarkdown !== null) {
+        const md = pendingMarkdown;
+        pendingMarkdown = null;
+        if (applyMarkdown(md)) dirty = true;
+      }
+      return flattenToc(roots);
+    },
     reset: () => {
       lastSignature = '';
       roots = [];

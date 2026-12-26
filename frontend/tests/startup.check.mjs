@@ -73,7 +73,7 @@ const stubs = stateScript + runtimeStub(`{
     state.showCalls++;
     state.showAt = performance.now();
     state.editorAtShow = Boolean(document.querySelector('.cm-editor'));
-    state.themeAtShow = document.documentElement.dataset.theme;
+    state.themeAtShow = document.documentElement.dataset.appearance;
   },
 }`);
 
@@ -238,12 +238,11 @@ const scenario = `<script>
     const hitAt = (x, y) => document.elementFromPoint(x, y);
     const regionOf = (el) => getComputedStyle(el).getPropertyValue('--app-region').trim();
     const blankHits = [
-      hitAt((boxOf('.status').right + boxOf('.seg').left) / 2, barY),
-      hitAt((boxOf('.seg').right + boxOf('#btn-new').left) / 2, barY),
+      hitAt((boxOf('#title').right + boxOf('.seg').left) / 2, barY),
+      hitAt((boxOf('.seg').right + boxOf('#btn-palette').left) / 2, barY),
       hitAt(boxOf('#title').left + boxOf('#title').width / 2, barY),
-      hitAt(boxOf('.status').left + boxOf('.status').width / 2, barY),
     ];
-    const controlHits = ['#toc-collapse', '#tab-editor', '#btn-new', '.win-close'].map((selector) => {
+    const controlHits = ['#toc-collapse', '#tab-editor', '#btn-palette', '#btn-save', '#btn-more', '.win-close'].map((selector) => {
       const target = boxOf(selector);
       return hitAt(target.left + target.width / 2, barY);
     });
@@ -256,9 +255,15 @@ const scenario = `<script>
         controlHits.every((hit) => hit && regionOf(hit) === 'no-drag'),
     });
 
+    const clickMenu = async (label) => {
+      document.getElementById('btn-more').click();
+      await waitFor(() => !document.getElementById('more-menu').hidden);
+      [...document.querySelectorAll('#more-menu .dropdown-item')]
+        .find((el) => el.textContent.includes(label))?.click();
+    };
     const loadBeforeCancel = state.loadCalls;
     stage = 'open-cancel';
-    document.getElementById('btn-open').click();
+    await clickMenu('打开');
     await waitFor(() => document.getElementById('close-dialog')?.open);
     document.querySelector('#close-dialog button[value="cancel"]').click();
     await waitFor(() => !document.getElementById('close-dialog')?.open);
@@ -301,21 +306,22 @@ const scenario = `<script>
       selectionRect.width > 0 && selectionRect.height > 0 &&
       activeRect.top < selectionRect.bottom && selectionRect.top < activeRect.bottom &&
       alphaOf(getComputedStyle(activeLine).backgroundColor) < 1 &&
-      selectionColor() === 'rgba(180, 197, 255, 0.32)';
-    document.getElementById('btn-settings').click();
+      selectionColor() === 'rgba(230, 232, 236, 0.22)';
+    await clickMenu('设置');
+    await waitFor(() => document.getElementById('settings-dialog')?.open);
     document.getElementById('set-theme-light').click();
-    await waitFor(() => document.documentElement.dataset.theme === 'light');
+    await waitFor(() => document.documentElement.dataset.appearance === 'light');
     await waitFor(() => document.querySelector('.cm-selectionBackground'));
     results.push({
       name: 'selection-visibility',
-      ok: darkSelectionOk && selectionColor() === 'rgb(219, 225, 255)',
+      ok: darkSelectionOk && selectionColor() === 'rgb(222, 225, 231)',
     });
     document.getElementById('settings-dialog')?.close();
 
     const rendersBeforeNew = state.renderInputs.length;
     const cssBeforeNew = state.cssCalls;
     stage = 'empty-new-no-render';
-    document.getElementById('btn-new').click();
+    await clickMenu('新建');
     await waitFor(() => document.getElementById('close-dialog')?.open);
     document.querySelector('#close-dialog button[value="no"]').click();
     await waitFor(() => !document.getElementById('close-dialog')?.open);

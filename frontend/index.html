@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="mono" data-appearance="dark" data-window-active="true">
 <head>
     <meta charset="UTF-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
     <title>Mado</title>
     <link rel="stylesheet" href="./app.css"/>
 </head>
@@ -11,122 +11,123 @@
          persisted theme are ready, so this container never paints an empty shell. -->
     <div id="app"></div>
 
-    <!-- Dialogs sit at the DOM root, never nested: a dialog inside a hidden
-         ancestor cannot be shown modally. Native <dialog> gives us Esc,
-         focus trapping and top-layer stacking over the preview iframe. -->
+    <!-- Dialogs sit at the DOM root for native top-layer stacking over the
+         sandboxed preview iframe, Esc dismissal and focus trapping. -->
+
+    <!-- Command Palette (Ctrl+K) -->
+    <dialog id="palette-dialog" class="ui-dialog palette-dialog" aria-label="命令面板">
+        <div class="palette-search-row">
+            <span class="palette-search-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+            </span>
+            <input type="text" id="palette-input" class="palette-input" placeholder="搜索命令或跳转标题..." autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list"/>
+            <kbd class="palette-kbd">Esc</kbd>
+        </div>
+        <div id="palette-list" class="palette-list" role="listbox" aria-label="命令与标题"></div>
+        <div id="palette-empty" class="palette-empty" hidden>无匹配结果</div>
+    </dialog>
 
     <!-- Unsaved-changes confirm -->
-    <dialog id="close-dialog" class="md3-dialog" aria-labelledby="close-dialog-title">
-        <div class="md3-dialog-header">
+    <dialog id="close-dialog" class="ui-dialog confirm-dialog" aria-labelledby="close-dialog-title">
+        <div class="ui-dialog-header">
             <h2 id="close-dialog-title">未保存的更改</h2>
         </div>
-        <div class="md3-dialog-body">
-            <p id="close-dialog-msg">是否保存对该文件的修改？</p>
+        <div class="ui-dialog-body">
+            <p id="close-dialog-msg" class="ui-dialog-desc">是否保存对当前文档的修改？</p>
         </div>
-        <form method="dialog" class="md3-dialog-actions">
-            <button type="submit" value="cancel">取消</button>
-            <button type="submit" value="no">不保存</button>
-            <button type="submit" value="yes" class="primary">保存</button>
+        <form method="dialog" class="ui-dialog-actions">
+            <button type="submit" value="cancel" class="ui-btn ui-btn-ghost">取消</button>
+            <button type="submit" value="no" class="ui-btn ui-btn-danger">不保存</button>
+            <button type="submit" value="yes" class="ui-btn ui-btn-primary">保存</button>
         </form>
     </dialog>
 
     <!-- Settings -->
-    <dialog id="settings-dialog" class="md3-dialog" aria-labelledby="settings-dialog-title">
+    <dialog id="settings-dialog" class="ui-dialog settings-dialog" tabindex="-1" aria-labelledby="settings-dialog-title">
         <form method="dialog" class="settings-form">
-            <div class="md3-dialog-header">
+            <div class="ui-dialog-header">
                 <h2 id="settings-dialog-title">设置</h2>
-                <button type="submit" class="settings-close-btn" aria-label="关闭"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                <button type="submit" class="ui-icon-btn dialog-close-btn" aria-label="关闭">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
             </div>
-            <div class="md3-dialog-body">
+            <div class="ui-dialog-body">
                 <div class="settings-item">
-                    <div class="settings-label">
-                        <span class="settings-name">主题模式</span>
-                    </div>
+                    <span class="settings-name">主题</span>
                     <div class="settings-control">
-                        <div class="theme-segmented">
+                        <div class="seg-mini" role="group" aria-label="主题">
                             <button type="button" id="set-theme-dark" class="active" aria-pressed="true">深色</button>
                             <button type="button" id="set-theme-light" aria-pressed="false">浅色</button>
                         </div>
                     </div>
                 </div>
                 <div class="settings-item">
-                    <div class="settings-label">
-                        <span class="settings-name">自动换行</span>
-                    </div>
+                    <span class="settings-name">自动换行</span>
                     <div class="settings-control">
                         <label class="switch">
-                            <input type="checkbox" id="set-wrap" checked/>
+                            <input type="checkbox" id="set-wrap" checked aria-label="自动换行"/>
                             <span class="slider"></span>
                         </label>
                     </div>
                 </div>
                 <div class="settings-item">
-                    <div class="settings-label">
-                        <span class="settings-name">公式渲染</span>
-                    </div>
+                    <span class="settings-name">公式渲染</span>
                     <div class="settings-control">
                         <label class="switch">
-                            <input type="checkbox" id="set-math" checked/>
+                            <input type="checkbox" id="set-math" checked aria-label="公式渲染"/>
                             <span class="slider"></span>
                         </label>
                     </div>
                 </div>
                 <div class="settings-item settings-item-col">
-                    <div class="settings-label">
-                        <span class="settings-name">预览字体</span>
-                    </div>
+                    <label class="settings-name" for="set-preview-font">预览字体</label>
                     <div class="settings-control">
-                        <!-- Keep in sync with settings.MaxPreviewFontLen and
-                             settings.DefaultPreviewFont (Go side). Go counts
-                             bytes, maxlength counts UTF-16 units: names of
-                             non-BMP characters hit the Go limit first, which
-                             only rejects the value. -->
-                        <input type="text" id="set-preview-font" class="settings-text-input"
-                               placeholder="Cascadia Code" maxlength="100" spellcheck="false"/>
+                        <!-- Keep in sync with settings.MaxPreviewFontLen (Go side). -->
+                        <input type="text" id="set-preview-font" class="ui-input"
+                               placeholder="Cascadia Code" maxlength="100" spellcheck="false" aria-describedby="set-preview-font-err"/>
+                        <span id="set-preview-font-err" class="ui-field-error" role="alert" hidden></span>
                     </div>
                 </div>
             </div>
-            <div class="md3-dialog-actions">
-                <button type="submit" value="done" class="primary">完成</button>
+            <div class="ui-dialog-actions">
+                <button type="submit" value="done" class="ui-btn ui-btn-primary">完成</button>
             </div>
         </form>
     </dialog>
 
     <!-- Export to standalone HTML -->
-    <dialog id="export-dialog" class="md3-dialog" aria-labelledby="export-dialog-title">
+    <dialog id="export-dialog" class="ui-dialog export-dialog" tabindex="-1" aria-labelledby="export-dialog-title">
         <form method="dialog" class="export-form">
-            <div class="md3-dialog-header">
-                <h2 id="export-dialog-title">导出为 HTML</h2>
-                <button type="submit" class="export-close-btn" aria-label="关闭"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <div class="ui-dialog-header">
+                <h2 id="export-dialog-title">导出 HTML</h2>
+                <button type="submit" class="ui-icon-btn dialog-close-btn" aria-label="关闭">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
             </div>
-            <div class="md3-dialog-body">
-                <div class="export-item export-item-col">
-                    <div class="export-label">
-                        <span class="export-name">页面色彩</span>
-                    </div>
-                    <div class="export-control">
-                        <div class="export-segmented" id="export-theme-seg">
-                            <button type="button" class="active" aria-pressed="true" data-theme="light">浅色 (推荐打印)</button>
+            <div class="ui-dialog-body">
+                <div class="export-item">
+                    <span class="export-name">色彩</span>
+                    <div class="settings-control">
+                        <div class="seg-mini" id="export-theme-seg" role="group" aria-label="色彩">
+                            <button type="button" class="active" aria-pressed="true" data-theme="light">浅色</button>
                             <button type="button" aria-pressed="false" data-theme="current">当前主题</button>
                         </div>
                     </div>
                 </div>
-                <div class="export-item export-item-col">
-                    <div class="export-label">
-                        <span class="export-name">页面边距</span>
-                    </div>
-                    <div class="export-control">
-                        <div class="export-segmented" id="export-margin-seg">
-                            <button type="button" class="active" aria-pressed="true" data-margin="std">标准 (20mm)</button>
-                            <button type="button" aria-pressed="false" data-margin="compact">紧凑 (10mm)</button>
-                            <button type="button" aria-pressed="false" data-margin="wide">宽松 (30mm)</button>
+                <div class="export-item">
+                    <span class="export-name">页边距</span>
+                    <div class="settings-control">
+                        <div class="seg-mini" id="export-margin-seg" role="group" aria-label="页边距">
+                            <button type="button" class="active" aria-pressed="true" data-margin="std">标准</button>
+                            <button type="button" aria-pressed="false" data-margin="compact">紧凑</button>
+                            <button type="button" aria-pressed="false" data-margin="wide">宽松</button>
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="md3-dialog-actions">
-                <button type="submit" value="cancel">取消</button>
-                <button type="submit" value="export" class="primary">导出</button>
+            <div class="ui-dialog-actions">
+                <button type="submit" value="cancel" class="ui-btn ui-btn-ghost">取消</button>
+                <button type="submit" value="export" class="ui-btn ui-btn-primary">导出</button>
             </div>
         </form>
     </dialog>

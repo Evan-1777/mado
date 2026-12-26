@@ -1,7 +1,6 @@
 /* The three top-level dialogs: unsaved-changes confirm, preferences and
-   standalone HTML export. Each owns its open/close, outside-click and submit
-   semantics; the coordinator only supplies document state and the status
-   line, and the dialog calls the host directly for render and file writes. */
+   standalone HTML export. Uses native <dialog> for top-layer stacking over the
+   preview iframe, Esc dismissal and focus trapping. */
 
 import { host } from './bridge';
 import type { ThemeName } from './editor';
@@ -14,24 +13,18 @@ export type StatusKind = 'ok' | 'unsaved' | 'error';
 export type ExportTheme = 'light' | 'current';
 export type ExportMargin = 'std' | 'compact' | 'wide';
 
-/** File name of a path, on either path separator. Also used by the
-    coordinator for the window title. */
 export function baseName(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;
 }
 
-/** What the dialogs need from the coordinator. */
 export interface ModalDeps {
   getMarkdown(): string;
-  /** Window title text, used as the export document title. */
   getDocumentTitle(): string;
-  /** Default export file base name, without extension. */
   getExportBaseName(): string;
   getTheme(): ThemeName;
   getWrap(): boolean;
   getMath(): boolean;
-  /** Preview stylesheet for the theme currently in effect. */
   getCurrentThemeCss(): Promise<string>;
   setTheme(theme: ThemeName): Promise<void>;
   setWrap(wrap: boolean): Promise<void>;
@@ -45,9 +38,7 @@ export interface Modals {
   askUnsaved(): Promise<UnsavedChoice>;
   openSettings(): void;
   openExport(): void;
-  /** True while any of the three dialogs is showing. */
   isAnyOpen(): boolean;
-  /** Re-reads the theme and font state into the settings controls. */
   syncSettingsUI(): void;
 }
 
@@ -55,11 +46,13 @@ export function createModals(deps: ModalDeps): Modals {
   const closeDialog = document.getElementById('close-dialog') as HTMLDialogElement | null;
   const settingsDialog = document.getElementById('settings-dialog') as HTMLDialogElement | null;
   const exportDialog = document.getElementById('export-dialog') as HTMLDialogElement | null;
+  const paletteDialog = document.getElementById('palette-dialog') as HTMLDialogElement | null;
   const themeDarkBtn = document.getElementById('set-theme-dark') as HTMLButtonElement | null;
   const themeLightBtn = document.getElementById('set-theme-light') as HTMLButtonElement | null;
   const wrapInput = document.getElementById('set-wrap') as HTMLInputElement | null;
   const mathInput = document.getElementById('set-math') as HTMLInputElement | null;
   const fontInput = document.getElementById('set-preview-font') as HTMLInputElement | null;
+  const fontErr = document.getElementById('set-preview-font-err') as HTMLElement | null;
   const exportForm = exportDialog?.querySelector('form.export-form') as HTMLFormElement | null;
   const exportThemeSeg = document.getElementById('export-theme-seg');
   const exportMarginSeg = document.getElementById('export-margin-seg');
@@ -68,18 +61,28 @@ export function createModals(deps: ModalDeps): Modals {
   let exportTheme: ExportTheme = 'light';
   let exportMargin: ExportMargin = 'std';
 
-  // A native <dialog> throws when showModal runs twice on an open one, and
-  // stacking a second modal over the first makes the backdrop swallow clicks.
-  // Every opener goes through this single check.
   function isAnyOpen(): boolean {
-    return Boolean(closeDialog?.open || settingsDialog?.open || exportDialog?.open);
+    return Boolean(closeDialog?.open || settingsDialog?.open || exportDialog?.open || paletteDialog?.open);
+  }
+
+  function clearFontError(): void {
+    if (fontInput) fontInput.removeAttribute('aria-invalid');
+    if (fontErr) {
+      fontErr.hidden = true;
+      fontErr.textContent = '';
+    }
+  }
+
+  function showFontError(msg: string): void {
+    if (fontInput) fontInput.setAttribute('aria-invalid', 'true');
+    if (fontErr) {
+      fontErr.hidden = false;
+      fontErr.textContent = msg;
+    }
   }
 
   // ---------------------------------------------------------- unsaved changes
 
-  // The native <dialog> handles Esc (cancel) and focus trapping; the form's
-  // submitter is the authoritative result for button choices, while
-  // cancel/close cover non-submit dismissal.
   function askUnsaved(): Promise<UnsavedChoice> {
     if (!closeDialog || closeDialog.open) return Promise.resolve('cancel');
     const form = closeDialog.querySelector('form');
@@ -100,8 +103,6 @@ export function createModals(deps: ModalDeps): Modals {
       };
       const onCancel = () => finish('cancel');
       const onClose = () => {
-        // A <dialog> keeps the previous returnValue, so it was cleared before
-        // showModal; anything but a real button choice means the user cancelled.
         const value = closeDialog.returnValue;
         finish(value === 'yes' || value === 'no' ? value : 'cancel');
       };
@@ -139,19 +140,19 @@ export function createModals(deps: ModalDeps): Modals {
     if (wrapInput) wrapInput.checked = deps.getWrap();
     if (mathInput) mathInput.checked = deps.getMath();
     if (fontInput) fontInput.value = deps.currentPreviewFont();
+    clearFontError();
   }
 
-  // Preview font commits are serialized: the persisted value is the single
-  // source of truth and the last validated font is what the input restores to
-  // after a rejection. See frontend/tests/fontCommit.test.ts.
   const fontCommitter = createFontCommitter({
     save: (value) => host.setPreviewFont(value),
     apply: (value) => {
+      clearFontError();
       deps.applyPreviewFont(value);
       if (fontInput) fontInput.value = value;
     },
     fail: (err) => {
       console.error('SetPreviewFont failed', err);
+      showFontError('字体名称无效，已恢复为上次有效设置');
       deps.reportStatus('预览字体无效', 'error');
     },
     restore: (value) => {
@@ -169,7 +170,12 @@ export function createModals(deps: ModalDeps): Modals {
     if (isAnyOpen()) return;
     syncSettingsUI();
     settingsDialog?.showModal();
+    settingsDialog?.focus();
   }
+
+  settingsDialog?.addEventListener('close', () => {
+    clearFontError();
+  });
 
   closeOnBackdrop(settingsDialog);
 
@@ -203,8 +209,7 @@ export function createModals(deps: ModalDeps): Modals {
     }
   });
 
-  // Blur or Enter both commit; Enter is swallowed so the method="dialog" form
-  // does not treat it as implicit submission and close the modal on commit.
+  fontInput?.addEventListener('input', () => clearFontError());
   fontInput?.addEventListener('change', () => commitPreviewFont(fontInput.value));
   fontInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -219,6 +224,7 @@ export function createModals(deps: ModalDeps): Modals {
     if (!exportDialog || isAnyOpen()) return;
     exportDialog.returnValue = '';
     exportDialog.showModal();
+    exportDialog.focus();
   }
 
   closeOnBackdrop(exportDialog);
@@ -261,11 +267,11 @@ export function createModals(deps: ModalDeps): Modals {
       });
 
       const chosenPath = await host.saveHtmlFileDialog(`${deps.getExportBaseName() || 'untitled'}.html`);
-      if (!chosenPath) return; // cancelled: leave the dialog and the document alone
+      if (!chosenPath) return;
 
       await host.saveHtmlFile(chosenPath, htmlData);
       exportDialog?.close();
-      deps.reportStatus(`已导出为 HTML: ${baseName(chosenPath)}`, 'ok');
+      deps.reportStatus(`已导出: ${baseName(chosenPath)}`, 'ok');
     } catch (err) {
       console.error('export failed', err);
       deps.reportStatus('导出失败', 'error');

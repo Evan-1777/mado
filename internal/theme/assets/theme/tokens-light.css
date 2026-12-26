@@ -1,19 +1,25 @@
 /* mado theme tokens: light */
 :root {
   --bg: #ffffff;
-  --fg: #1a1b20;
-  --muted: #44464f;
-  --border: #c5c6d0;
-  --accent: #4b5c92;
-  --accent-soft: #dbe1ff;
-  /* Mirrors --selection-bg in the shell token sheet: the iframe has its own
+  --fg: #1a1d23;
+  --muted: #51555d;
+  --secondary: #41454d;
+  --border: #dfe1e5;
+  --border-strong: #cbced3;
+  --accent: #20242c;
+  --accent-soft: #dee1e7;
+  /* Mirrors --selection-bg in the shell stylesheet: the iframe has its own
      document, so the two values must be edited together. */
-  --selection-bg: #dbe1ff;
-  --code-bg: #f4f3fa;
-  --quote-bg: #f4f3fa;
-  --quote-border: #757780;
-  --table-head: #eeedf4;
-  --table-stripe: #faf8ff;
-  --link: #4b5c92;
-  --heading: #1a1b20;
+  --selection-bg: #dee1e7;
+  --code-bg: #f5f6f8;
+  --quote-bg: #fafafc;
+  --quote-border: #6d727a;
+  --table-head: #f0f2f4;
+  --table-stripe: #fafafc;
+  --link: #075485;
+  --heading: #1a1d23;
+  --token-kw: #1a1d23;
+  --token-str: #075485;
+  --token-num: #6e3b00;
+  --token-comment: #6d727a;
 }

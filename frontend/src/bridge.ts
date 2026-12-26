@@ -4,7 +4,7 @@
    headless browser (the smoke scripts) takes the in-memory fallback, so a
    missing `window.mygo` can never abort initialisation. */
 
-import { isMyGo, currentWindow, onFileDrop } from 'mygo-runtime';
+import { isMyGo, currentWindow, onFileDrop, windowActive, onWindowActive } from 'mygo-runtime';
 import { App, events, type Settings } from './mygo';
 
 export type { Settings };
@@ -39,6 +39,8 @@ export interface Host {
   unmaximize(): Promise<void>;
   isMaximized(): Promise<boolean>;
   setTitle(title: string): Promise<void>;
+  windowActive(): boolean;
+  onWindowActive(listener: (active: boolean) => void): Unsubscribe;
   onFileDrop(listener: (paths: string[]) => void): Unsubscribe;
   onRequestClose(listener: () => void): Unsubscribe;
   onOpenFile(listener: (path: string) => void): Unsubscribe;
@@ -81,6 +83,8 @@ const desktopHost: Host = {
   unmaximize: () => currentWindow.unmaximize(),
   isMaximized: () => currentWindow.isMaximized(),
   setTitle: (title) => currentWindow.setTitle(title),
+  windowActive: () => windowActive(),
+  onWindowActive: (listener) => onWindowActive(listener),
   onFileDrop: (listener) => onFileDrop((drop) => listener(drop.paths)),
   onRequestClose: (listener) => events.requestClose.on(listener),
   onOpenFile: (listener) => events.openFile.on(listener),
@@ -114,6 +118,17 @@ const browserHost: Host = {
   setTitle: (title) => {
     document.title = title;
     return Promise.resolve();
+  },
+  windowActive: () => document.hasFocus(),
+  onWindowActive: (listener) => {
+    const onFocus = () => listener(true);
+    const onBlur = () => listener(false);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+    };
   },
   onFileDrop: () => NOOP,
   onRequestClose: () => NOOP,
