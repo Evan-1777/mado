@@ -1,4 +1,4 @@
-/* Preview typography & layout — theme-agnostic Material Design 3 surface rules. */
+/* Preview typography & layout — theme-agnostic mono v0.4.0 / Linear rules. */
 * {
   box-sizing: border-box;
 }
@@ -9,13 +9,14 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--fg);
+  -webkit-font-smoothing: antialiased;
 }
 
 /* ============ scrollbars ============ */
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -23,10 +24,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--border-strong);
   border: 2px solid transparent;
   background-clip: content-box;
-  border-radius: 4px;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -41,9 +42,9 @@ body {
 body {
   font-family: var(--preview-font);
   font-size: 14.5px;
-  line-height: 1.75;
-  padding: 2.25rem 2.75rem 4rem;
-  max-width: 52rem;
+  line-height: 1.72;
+  padding: 1.5rem 2.25rem 4rem;
+  max-width: 72ch;
   margin: 0 auto;
   overflow-wrap: break-word;
 }
@@ -57,63 +58,77 @@ h6 {
   color: var(--heading);
   line-height: 1.3;
   font-weight: 600;
-  margin: 1.6em 0 0.6em;
-  letter-spacing: -0.01em;
+  margin: 1.75em 0 0.65em;
+  letter-spacing: -0.02em;
 }
 
 h1 {
-  font-size: 1.7em;
+  font-size: 1.68em;
+  margin-top: 0.4em;
   padding-bottom: 0.35em;
   border-bottom: 1px solid var(--border);
 }
 
 h2 {
-  font-size: 1.35em;
+  font-size: 1.32em;
   padding-bottom: 0.25em;
   border-bottom: 1px solid var(--border);
 }
 
 h3 {
-  font-size: 1.15em;
+  font-size: 1.12em;
+}
+
+h4,
+h5,
+h6 {
+  font-size: 1em;
+}
+
+p {
+  margin: 0.75em 0;
 }
 
 a {
   color: var(--link);
   text-decoration: none;
+  text-underline-offset: 3px;
 }
 
 a:hover {
   text-decoration: underline;
-  text-underline-offset: 2px;
+}
+
+strong {
+  font-weight: 600;
+  color: var(--heading);
 }
 
 code {
   font-family: var(--preview-font);
-  font-size: 0.9em;
+  font-size: 0.875em;
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.1em 0.4em;
+  padding: 0.12em 0.38em;
 }
 
-/* The 12px radii below are the MD3 medium shape step (--md-sys-shape-corner-medium
-   in the shell token sheet). The preview is a separate document with its own
-   token sheet, so the step is written here as a literal and pinned by
-   frontend/tests/uiContract.test.mjs. */
+/* 12px matches --ui-radius-card in the shell token sheet. */
 pre {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 0.9rem 1.1rem;
+  padding: 0.95rem 1.15rem;
   overflow-x: auto;
   line-height: 1.55;
+  margin: 1.1em 0;
 }
 
 pre code {
   background: none;
   border: none;
   padding: 0;
-  font-size: 0.88em;
+  font-size: 0.86em;
 }
 
 .md-line {
@@ -122,22 +137,25 @@ pre code {
 
 .copy-code-btn {
   position: absolute;
-  top: 0.4rem;
-  right: 0.45rem;
+  top: 0.5rem;
+  right: 0.5rem;
   width: 28px;
   height: 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
   background: var(--bg);
   color: var(--muted);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    background 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .copy-code-btn .copied-icon {
@@ -164,7 +182,6 @@ pre code {
 
 .copy-code-btn:hover {
   color: var(--fg);
-  border-color: var(--accent);
   background: var(--accent-soft);
 }
 
@@ -180,44 +197,37 @@ pre code {
 }
 
 blockquote {
-  margin: 1em 0;
-  padding: 0.15em 1.1em;
+  margin: 1.1em 0;
+  padding: 0.35em 1.1em;
   background: var(--quote-bg);
-  border-left: 3px solid var(--quote-border);
-  border-radius: 0 12px 12px 0;
-  color: var(--muted);
+  border-left: 2px solid var(--quote-border);
+  border-radius: 0 8px 8px 0;
+  color: var(--secondary);
 }
 
 blockquote p {
-  margin: 0.5em 0;
+  margin: 0.4em 0;
 }
 
-/* A separate table with zero spacing is what lets the outer corners round:
-   collapsed borders paint over a border-radius. Inner grid lines are drawn on
-   the cells, the outer frame on the table itself. */
+/* Separate table with zero spacing keeps outer corners cleanly rounded. */
 table {
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
-  margin: 1em 0;
+  margin: 1.15em 0;
   width: 100%;
-  font-size: 0.92em;
+  font-size: 0.91em;
+  font-variant-numeric: tabular-nums;
 }
 
 th,
 td {
   border: 0;
-  border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  padding: 0.45em 0.8em;
+  padding: 0.5em 0.85em;
   text-align: left;
-}
-
-th:last-child,
-td:last-child {
-  border-right: 0;
 }
 
 tbody tr:last-child td {
@@ -226,7 +236,8 @@ tbody tr:last-child td {
 
 thead th {
   background: var(--table-head);
-  font-weight: 600;
+  color: var(--heading);
+  font-weight: 500;
 }
 
 tbody tr:nth-child(2n) {
@@ -239,34 +250,38 @@ ol {
 }
 
 li {
-  margin: 0.25em 0;
+  margin: 0.3em 0;
 }
 
 li input[type="checkbox"] {
   margin-right: 0.5em;
   vertical-align: -0.1em;
+  accent-color: var(--accent);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
 }
 
 hr {
   border: none;
   border-top: 1px solid var(--border);
-  margin: 1.8em 0;
+  margin: 2em 0;
 }
 
 kbd {
   font-family: var(--preview-font);
-  font-size: 0.85em;
+  font-size: 0.82em;
   background: var(--code-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 6px;
-  padding: 0.1em 0.45em;
+  padding: 0.08em 0.42em;
 }
 
-/* Chroma code highlighting uses classes only (no inline styles). */
-/* Chroma output is class-based; token colors come from Chroma's default
-   stylesheet which ships with the github style. Since we render class-based
-   output, define a few key token colors that match both themes. */
+/* Restrained monochrome syntax palette paired with mono v0.4.0. */
 .chroma .k,
 .chroma .kc,
 .chroma .kd,
@@ -274,7 +289,8 @@ kbd {
 .chroma .kp,
 .chroma .kr,
 .chroma .kt {
-  color: var(--accent);
+  color: var(--token-kw);
+  font-weight: 500;
 }
 
 .chroma .s,
@@ -283,14 +299,14 @@ kbd {
 .chroma .dl,
 .chroma .s1,
 .chroma .s2 {
-  color: var(--link);
+  color: var(--token-str);
 }
 
 .chroma .c,
 .chroma .c1,
 .chroma .cm,
 .chroma .cs {
-  color: var(--muted);
+  color: var(--token-comment);
   font-style: italic;
 }
 
@@ -298,24 +314,19 @@ kbd {
 .chroma .mf,
 .chroma .mi,
 .chroma .mo {
-  color: #c792ea;
+  color: var(--token-num);
 }
 
 .chroma .o,
 .chroma .p {
-  color: var(--fg);
+  color: var(--secondary);
 }
 
 ::selection {
   background: var(--selection-bg);
 }
 
-/* Source-line gutter.
-   The numbers come from the data-line attribute mdrender writes on every
-   top-level block; there is no JS measuring or scroll syncing here, so the
-   gutter survives reflow, wrapping and window resizing for free. The rules
-   live in the preview stylesheet rather than the app one because the numbers
-   are painted inside the iframe document. */
+/* Source-line gutter. */
 #md-content > [data-line] {
   position: relative;
 }
@@ -325,31 +336,34 @@ body.md-gutter #md-content > [data-line]::before {
   position: absolute;
   top: 0;
   right: 100%;
-  margin-right: 0.6rem;
-  /* 1.6rem ≈ the body's first-line box height (14.5px × 1.75), so the
-     number's centre lines up with the centre of the block's first line. */
-  font-size: 0.78rem;
-  line-height: 1.6rem;
+  margin-right: 0.7rem;
+  font-size: 0.75rem;
+  line-height: 1.65rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  opacity: 0.45;
+  opacity: 0.42;
   user-select: none;
   cursor: pointer;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* Blocks with a top padding need the number pushed down to their first line
-   of text. md-line is mdrender's own fence wrapper: margin collapsing keeps
-   its border box flush with the <pre> inside, so it needs the pre's padding. */
 body.md-gutter div.md-line[data-line]::before {
-  margin-top: 0.9rem;
+  margin-top: 0.95rem;
 }
 
 body.md-gutter blockquote[data-line]::before {
-  margin-top: 0.15rem;
+  margin-top: 0.35rem;
 }
 
 body.md-gutter #md-content > [data-line]:hover::before {
   opacity: 1;
-  color: var(--accent);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-code-btn,
+  body.md-gutter #md-content > [data-line]::before {
+    transition: none;
+  }
 }

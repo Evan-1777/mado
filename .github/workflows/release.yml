@@ -41,9 +41,23 @@ jobs:
         shell: pwsh
         run: |
           $v = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}" }
-          if ($v -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "invalid version: $v" }
+          if ($v -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $numeric = $Matches[1]
+            $prerelease = 'false'
+          } elseif ($v -match '^v([0-9]+\.[0-9]+\.[0-9]+)-([0-9A-Za-z.-]+)$') {
+            $numeric = "$($Matches[1])-$($Matches[2])"
+            $prerelease = 'true'
+          } elseif ($v -match '^v([0-9]+\.[0-9]+\.[0-9]+)(alpha|beta|rc)([0-9]+)$') {
+            # Normalize e.g. v1.0.1beta1 -> 1.0.1-beta.1 so mygo's Windows PE
+            # version parser keeps the numeric patch version intact.
+            $numeric = "$($Matches[1])-$($Matches[2]).$($Matches[3])"
+            $prerelease = 'true'
+          } else {
+            throw "invalid version: $v"
+          }
           echo "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          echo "numeric=$($v.Substring(1))" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          echo "numeric=$numeric" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          echo "prerelease=$prerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       # The app version is read from mygo.json, so the tag drives the executable,
       # the installer and the uninstall entry alike.
@@ -72,7 +86,7 @@ jobs:
         run: go test ./...
 
       - name: Build
-        run: go run github.com/egoist/mygo/cmd/mygo@v0.7.4 build -platform windows/amd64
+        run: go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build -platform windows/amd64
         env:
           GOFLAGS: -buildvcs=false
 
@@ -83,6 +97,18 @@ jobs:
           if (-not $installer) { throw 'NSIS installer was not produced' }
 
       - name: Publish release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ steps.version.outputs.version }}" "dist/windows-amd64/Mado.exe" "dist/windows-amd64/mado-setup-${{ steps.version.outputs.numeric }}-amd64.exe" --generate-notes
+        run: |
+          $argsList = @(
+            'release', 'create',
+            '${{ steps.version.outputs.version }}',
+            'dist/windows-amd64/Mado.exe',
+            'dist/windows-amd64/mado-setup-${{ steps.version.outputs.numeric }}-amd64.exe',
+            '--generate-notes'
+          )
+          if ('${{ steps.version.outputs.prerelease }}' -eq 'true') {
+            $argsList += '--prerelease'
+          }
+          & gh @argsList

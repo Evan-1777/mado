@@ -77,8 +77,8 @@ func main() {
 			// all eight resize edges while the page draws its own MD3 bar.
 			TitleBarStyle:     mygo.TitleBarHidden,
 			HideWindowButtons: true,
-			// Linked: --md-sys-color-surface-container in frontend/src/tokens.css
-			BackgroundColor: "light-dark(#eeedf4, #1e1f25)",
+			// Linked: --ui-surface-panel in frontend/src/tokens.css
+			BackgroundColor: "light-dark(#f0f2f4, #17181c)",
 		})
 		app.setWindow(win)
 

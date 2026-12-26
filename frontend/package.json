@@ -8,18 +8,20 @@
     "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const p of ['dist/chunks','dist/app.js','dist/app.css']) rmSync(p,{recursive:true,force:true});\" && esbuild src/main.ts --bundle --minify --format=esm --splitting --outdir=dist --entry-names=app --chunk-names=chunks/[name]-[hash] && npm run copy-assets",
     "dev": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const p of ['dist/chunks','dist/app.js','dist/app.css']) rmSync(p,{recursive:true,force:true});\" && npm run copy-assets && esbuild src/main.ts --bundle --format=esm --splitting --outdir=dist --entry-names=app --chunk-names=chunks/[name]-[hash] --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/fontCommit.test.ts && node tests/gutter.test.ts && node tests/tocGutter.test.ts && node tests/renderScheduler.test.ts && node tests/htmlExporter.test.ts && node tests/uiContract.test.mjs"
+    "test": "node tests/fontCommit.test.ts && node tests/gutter.test.ts && node tests/tocGutter.test.ts && node tests/renderScheduler.test.ts && node tests/htmlExporter.test.ts && node tests/textUtils.test.ts && node tests/uiContract.test.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-markdown": "^6.3.1",
     "@codemirror/language": "^6.10.8",
+    "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.5.0",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.1",
     "@lezer/highlight": "^1.2.1",
     "katex": "^0.16.47",
-    "mygo-runtime": "0.7.4"
+    "lucide": "^1.96.0",
+    "mygo-runtime": "^1.0.0-beta.16"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

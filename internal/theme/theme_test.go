@@ -37,42 +37,44 @@ func TestLight(t *testing.T) {
 	}
 }
 
-// TestTokenValues pins preview colors to the paired Material Design 3 shell
+// TestTokenValues pins preview colors to the paired mono v0.4.0 shell
 // palette. The iframe has its own stylesheet, so these literals keep both
 // surfaces aligned.
 func TestTokenValues(t *testing.T) {
 	want := map[string]map[string]string{
 		"dark": {
-			"--bg":           "#121318",
-			"--fg":           "#e3e2e9",
-			"--muted":        "#c5c6d0",
-			"--border":       "#44464f",
-			"--accent":       "#b4c5ff",
-			"--accent-soft":  "rgba(180, 197, 255, 0.16)",
-			"--selection-bg": "rgba(180, 197, 255, 0.32)",
-			"--code-bg":      "#1a1b20",
-			"--quote-bg":     "#1a1b20",
-			"--quote-border": "#8f909a",
-			"--table-head":   "#1e1f25",
-			"--table-stripe": "#16171d",
-			"--link":         "#b4c5ff",
-			"--heading":      "#e3e2e9",
+			"--bg":           "#101214",
+			"--fg":           "#edeef1",
+			"--muted":        "#a1a5ac",
+			"--secondary":    "#bec1c8",
+			"--border":       "#292b30",
+			"--accent":       "#e6e8ec",
+			"--accent-soft":  "#2f333b",
+			"--selection-bg": "rgba(230, 232, 236, 0.22)",
+			"--code-bg":      "#17181c",
+			"--quote-bg":     "#141518",
+			"--quote-border": "#767a83",
+			"--table-head":   "#17181c",
+			"--table-stripe": "#141518",
+			"--link":         "#7cb8ea",
+			"--heading":      "#edeef1",
 		},
 		"light": {
 			"--bg":           "#ffffff",
-			"--fg":           "#1a1b20",
-			"--muted":        "#44464f",
-			"--border":       "#c5c6d0",
-			"--accent":       "#4b5c92",
-			"--accent-soft":  "#dbe1ff",
-			"--selection-bg": "#dbe1ff",
-			"--code-bg":      "#f4f3fa",
-			"--quote-bg":     "#f4f3fa",
-			"--quote-border": "#757780",
-			"--table-head":   "#eeedf4",
-			"--table-stripe": "#faf8ff",
-			"--link":         "#4b5c92",
-			"--heading":      "#1a1b20",
+			"--fg":           "#1a1d23",
+			"--muted":        "#51555d",
+			"--secondary":    "#41454d",
+			"--border":       "#dfe1e5",
+			"--accent":       "#20242c",
+			"--accent-soft":  "#dee1e7",
+			"--selection-bg": "#dee1e7",
+			"--code-bg":      "#f5f6f8",
+			"--quote-bg":     "#fafafc",
+			"--quote-border": "#6d727a",
+			"--table-head":   "#f0f2f4",
+			"--table-stripe": "#fafafc",
+			"--link":         "#075485",
+			"--heading":      "#1a1d23",
 		},
 	}
 	for _, themeName := range []string{"dark", "light"} {

@@ -37,6 +37,9 @@ export function runtimeStub(handlersSource) {
         return Promise.reject(err);
       }
     },
+    callWith(method, args = []) {
+      return window.mygo.call(method, ...args);
+    },
     channel() {
       throw new Error('mygo stub: Mado binds no channels');
     },
@@ -55,7 +58,8 @@ export function runtimeStub(handlersSource) {
     },
     platform: 'win32',
     windowId: 1,
-    version: '0.7.4',
+    version: '1.0.0-beta.16',
+    windowActive: true,
     preferences: { accent: null, reduceMotion: false, reduceTransparency: false, highContrast: false, textScale: 1 },
     locale: 'zh-CN',
     dir: 'ltr',
