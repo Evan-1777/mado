@@ -704,90 +704,22 @@ body {
 }
 
 /* ---- CodeMirror 6 mono v0.4.0 theme & search panel ---------------------- */
+/* Base metrics, padding, and gutter surfaces live in editor.ts EditorView.theme
+   so they beat CodeMirror's generated baseTheme specificity cleanly. */
 
 .cm-editor {
   height: 100%;
-  background: var(--pane-bg);
-  color: var(--ui-text-primary);
-  font-family: var(--ui-font-mono);
-  font-size: 13.5px;
-  line-height: 1.7;
-  user-select: text;
-}
-
-.cm-editor.cm-focused {
-  outline: none;
-}
-
-.cm-scroller {
-  font-family: var(--ui-font-mono);
-  line-height: 1.7;
-  overflow: auto;
-}
-
-.pane.editor-only .cm-editor {
   width: 100%;
-}
-
-.pane.editor-only .cm-scroller {
-  padding-left: max(0px, calc((100% - 88ch) / 2));
-  padding-right: max(0px, calc((100% - 88ch) / 2));
-}
-
-.pane.editor-only .cm-gutters {
-  border-right-color: transparent;
-}
-
-.cm-content {
-  padding: var(--ui-space-5) var(--ui-space-6) var(--ui-space-12);
-}
-
-.cm-gutters {
-  background: var(--pane-bg);
-  color: var(--ui-text-muted);
-  border-right: 1px solid var(--ui-border-subtle);
-  padding-right: var(--ui-space-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.cm-lineNumbers .cm-gutterElement {
-  min-width: 3.1em;
-  padding-left: var(--ui-space-3);
-  padding-right: var(--ui-space-2);
-  font-size: 12px;
-  opacity: 0.55;
-  cursor: pointer;
-}
-
-.cm-lineNumbers .cm-gutterElement:hover {
-  opacity: 1;
-  color: var(--ui-text-primary);
-}
-
-.cm-activeLineGutter {
-  background: transparent;
-  color: var(--ui-text-primary);
-  opacity: 1 !important;
+  user-select: text;
 }
 
 .cm-activeLine {
   background: var(--editor-active-line) !important;
 }
 
-:root[data-theme="mono"] .cm-editor .cm-activeLineGutter {
-  background: transparent !important;
-  color: var(--ui-text-primary);
-  opacity: 1;
-}
-
 :root[data-theme="mono"] .cm-editor .cm-selectionBackground,
 :root[data-theme="mono"] .cm-editor.cm-focused .cm-selectionLayer .cm-selectionBackground {
   background: var(--selection-bg);
-}
-
-.cm-selectionMatch {
-  background: var(--ui-accent-soft);
-  border-radius: 2px;
 }
 
 .cm-searchMatch {
@@ -802,7 +734,8 @@ body {
   outline: none;
 }
 
-/* Linear-styled Find & Replace bar: crisp 2-row grid layout with clear grouping */
+/* Linear-styled Find & Replace bar: two independent flex rows built by
+   layoutSearchPanel() in editor.ts so row 2 flags never stretch row 1 buttons. */
 .cm-panels.cm-panels-top {
   background: var(--ui-surface-subtle);
   border-bottom: 1px solid var(--ui-border-subtle);
@@ -810,44 +743,26 @@ body {
 
 .cm-panel.cm-search {
   padding: var(--ui-space-2) var(--ui-space-3);
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto auto auto auto;
-  grid-template-areas:
-    "find next prev all close"
-    "replace repbtn repall flags flags";
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
   font-family: var(--ui-font-sans);
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-secondary);
 }
 
-.cm-panel.cm-search .cm-search-flags {
-  grid-area: flags;
-  display: inline-flex;
+.cm-panel.cm-search .cm-search-row {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  justify-content: flex-end;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
-.cm-panel.cm-search br {
-  display: none;
-}
-
-.cm-panel.cm-search input[name="search"] { grid-area: find; }
-.cm-panel.cm-search button[name="next"] { grid-area: next; }
-.cm-panel.cm-search button[name="prev"] { grid-area: prev; }
-.cm-panel.cm-search button[name="select"] { grid-area: all; }
-.cm-panel.cm-search button[name="close"] { grid-area: close; }
-.cm-panel.cm-search input[name="replace"] { grid-area: replace; }
-.cm-panel.cm-search button[name="replace"] { grid-area: repbtn; }
-.cm-panel.cm-search button[name="replaceAll"] { grid-area: repall; }
-
 .cm-panel.cm-search input.cm-textfield {
+  flex: 1 1 180px;
   height: 28px;
-  width: 100%;
-  min-width: 0;
+  min-width: 120px;
+  margin: 0;
   padding: 0 var(--ui-space-2);
   border: 1px solid var(--ui-border-default);
   border-radius: var(--ui-radius-ctrl);
@@ -855,16 +770,21 @@ body {
   color: var(--ui-text-primary);
   font-family: var(--ui-font-sans);
   font-size: var(--ui-font-size-sm);
+  transition: var(--transition-fast);
 }
 
-.cm-panel.cm-search input.cm-textfield:focus {
+.cm-panel.cm-search input.cm-textfield:focus,
+.cm-panel.cm-search input.cm-textfield:focus-visible {
   border-color: var(--ui-border-focus);
+  box-shadow: 0 0 0 1px var(--ui-border-focus);
   outline: none;
 }
 
 .cm-panel.cm-search button.cm-button {
+  flex: 0 0 auto;
   height: 28px;
-  padding: 0 9px;
+  margin: 0;
+  padding: 0 10px;
   border: 1px solid var(--ui-border-default);
   border-radius: var(--ui-radius-ctrl);
   background: var(--ui-surface-elevated);
@@ -882,10 +802,24 @@ body {
   background: var(--ui-surface-interactive-hover);
 }
 
+.cm-panel.cm-search button.cm-button:active {
+  background: var(--ui-surface-interactive-active);
+}
+
+.cm-panel.cm-search .cm-search-flags {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
 .cm-panel.cm-search label {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  margin: 0;
   font-size: 11px;
   color: var(--ui-text-muted);
   cursor: pointer;
@@ -897,14 +831,14 @@ body {
   accent-color: var(--ui-accent-solid);
   width: 13px;
   height: 13px;
+  margin: 0;
 }
 
 .cm-panel.cm-search button[name="close"] {
-  position: static;
-  margin-left: 2px;
-  justify-self: end;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 28px;
+  margin: 0;
+  width: 28px;
+  height: 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -916,6 +850,7 @@ body {
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+  transition: var(--transition-fast);
 }
 
 .cm-panel.cm-search button[name="close"]:hover {
@@ -1204,7 +1139,7 @@ body {
 .seg-mini button.active {
   background: var(--ui-surface-elevated);
   color: var(--ui-text-primary);
-  box-shadow: var(--ui-shadow-float);
+  box-shadow: inset 0 0 0 1px var(--ui-control-switcher-outline), var(--ui-shadow-float);
 }
 
 [data-appearance="dark"] .seg-mini button.active {
@@ -1225,9 +1160,11 @@ body {
   transition: var(--transition-fast);
 }
 
-.ui-input:focus {
+.ui-input:focus,
+.ui-input:focus-visible {
   outline: none;
   border-color: var(--ui-border-focus);
+  box-shadow: 0 0 0 1px var(--ui-border-focus);
   background: var(--ui-surface-elevated);
 }
 
@@ -1246,12 +1183,13 @@ body {
   display: none;
 }
 
-/* Toggle switch */
+/* Toggle switch: 38x22 pill with 3px inner inset so the thumb sits visibly
+   framed inside the track on all four sides in both light and dark modes. */
 .switch {
   position: relative;
   display: inline-block;
-  width: 36px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
 }
 
 .switch input {
@@ -1265,7 +1203,8 @@ body {
   position: absolute;
   inset: 0;
   border-radius: var(--ui-radius-pill);
-  background: var(--ui-control-track);
+  border: 1px solid var(--ui-control-switcher-outline);
+  background: var(--ui-control-switcher-track);
   cursor: pointer;
   transition: var(--transition-fast);
 }
@@ -1273,24 +1212,46 @@ body {
 .switch .slider::before {
   content: "";
   position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 16px;
-  height: 16px;
+  left: 3px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
   border-radius: var(--ui-radius-pill);
   background: var(--ui-surface-elevated);
-  border: 1px solid var(--ui-border-default);
-  transition: transform var(--ui-motion-duration-fast) var(--ui-motion-easing-standard);
+  box-shadow: 0 1px 2px oklch(23% 0.012 265 / 0.16), 0 0 0 1px var(--ui-border-default);
+  transition: transform var(--ui-motion-duration-fast) var(--ui-motion-easing-standard),
+    background var(--ui-motion-duration-fast) var(--ui-motion-easing-standard),
+    box-shadow var(--ui-motion-duration-fast) var(--ui-motion-easing-standard);
+}
+
+[data-appearance="dark"] .switch .slider::before {
+  background: var(--ui-text-secondary);
+  box-shadow: none;
 }
 
 .switch input:checked + .slider {
   background: var(--ui-accent-solid);
+  border-color: var(--ui-accent-solid);
 }
 
 .switch input:checked + .slider::before {
   transform: translateX(16px);
   background: var(--ui-accent-contrast);
-  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+[data-appearance="dark"] .switch input:checked + .slider::before {
+  background: var(--ui-accent-contrast);
+  box-shadow: none;
+}
+
+.switch:hover .slider {
+  border-color: var(--ui-border-strong);
+}
+
+.switch input:checked:hover + .slider {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
 }
 
 .switch input:focus-visible + .slider {

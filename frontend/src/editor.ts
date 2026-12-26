@@ -87,23 +87,75 @@ const monoDarkHighlight = HighlightStyle.define([
   { tag: [t.punctuation, t.separator], color: '#767a83' },
 ]);
 
-const monoLightTheme = EditorView.theme({
-  '&': { backgroundColor: 'var(--pane-bg)', color: 'var(--ui-text-primary)' },
-  '.cm-content': { caretColor: 'var(--ui-text-primary)' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ui-text-primary)' },
-  '.cm-activeLine': { backgroundColor: 'var(--editor-active-line)' },
-  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--ui-text-primary)' },
-  '.cm-selectionMatch': { backgroundColor: 'var(--ui-accent-soft)' },
-}, { dark: false });
+const monoEditorBaseTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    backgroundColor: 'var(--pane-bg)',
+    color: 'var(--ui-text-primary)',
+    fontFamily: 'var(--ui-font-mono)',
+    fontSize: '13.5px',
+    lineHeight: '1.7',
+  },
+  '&.cm-focused': {
+    outline: 'none',
+  },
+  '.cm-scroller': {
+    fontFamily: 'var(--ui-font-mono)',
+    fontSize: '13.5px',
+    lineHeight: '1.7',
+    overflow: 'auto',
+  },
+  '.cm-content': {
+    padding: 'var(--ui-space-5) 0 var(--ui-space-12)',
+    caretColor: 'var(--ui-text-primary)',
+    minHeight: '100%',
+  },
+  '.cm-line': {
+    padding: '0 var(--ui-space-6)',
+  },
+  '.cm-gutters': {
+    backgroundColor: 'var(--pane-bg)',
+    color: 'var(--ui-text-muted)',
+    borderRight: '1px solid var(--ui-border-subtle)',
+    paddingRight: 'var(--ui-space-1)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '.cm-lineNumbers .cm-gutterElement': {
+    minWidth: '3.2em',
+    padding: '0 var(--ui-space-2) 0 var(--ui-space-3)',
+    fontSize: '12px',
+    lineHeight: '22.95px',
+    opacity: '0.55',
+    cursor: 'pointer',
+  },
+  '.cm-lineNumbers .cm-gutterElement:hover': {
+    opacity: '1',
+    color: 'var(--ui-text-primary)',
+  },
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--ui-text-primary)',
+  },
+  '.cm-activeLine': {
+    backgroundColor: 'var(--editor-active-line)',
+  },
+  '.cm-activeLineGutter': {
+    backgroundColor: 'transparent',
+    color: 'var(--ui-text-primary)',
+    opacity: '1',
+  },
+  '.cm-selectionMatch': {
+    backgroundColor: 'var(--ui-accent-soft)',
+    borderRadius: '2px',
+  },
+  '.cm-panel.cm-search [name="close"]': {
+    position: 'static',
+    top: 'auto',
+    right: 'auto',
+  },
+});
 
-const monoDarkTheme = EditorView.theme({
-  '&': { backgroundColor: 'var(--pane-bg)', color: 'var(--ui-text-primary)' },
-  '.cm-content': { caretColor: 'var(--ui-text-primary)' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ui-text-primary)' },
-  '.cm-activeLine': { backgroundColor: 'var(--editor-active-line)' },
-  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--ui-text-primary)' },
-  '.cm-selectionMatch': { backgroundColor: 'var(--ui-accent-soft)' },
-}, { dark: true });
+const monoLightTheme = EditorView.theme({}, { dark: false });
+const monoDarkTheme = EditorView.theme({}, { dark: true });
 
 const chineseSearchPhrases = EditorState.phrases.of({
   Find: '查找',
@@ -151,8 +203,8 @@ const markdownSupport = new LanguageSupport(markdownLanguage, [
 
 function themeExtension(theme: ThemeName) {
   return theme === 'dark'
-    ? [monoDarkTheme, syntaxHighlighting(monoDarkHighlight)]
-    : [monoLightTheme, syntaxHighlighting(monoLightHighlight)];
+    ? [monoEditorBaseTheme, monoDarkTheme, syntaxHighlighting(monoDarkHighlight)]
+    : [monoEditorBaseTheme, monoLightTheme, syntaxHighlighting(monoLightHighlight)];
 }
 
 export function createEditor(host: HTMLElement, actions: EditorActions, options: EditorOptions): Editor {
@@ -226,20 +278,44 @@ export function createEditor(host: HTMLElement, actions: EditorActions, options:
 
   const clampLine = (line: number) => Math.min(Math.max(line, 1), view.state.doc.lines);
 
-  const groupSearchFlags = (): void => {
+  const layoutSearchPanel = (): void => {
     const panel = view.dom.querySelector<HTMLElement>('.cm-panel.cm-search');
-    if (!panel || panel.querySelector('.cm-search-flags')) return;
+    if (!panel || panel.querySelector('.cm-search-row')) return;
+    const findInput = panel.querySelector<HTMLElement>('input[name="search"]');
+    const nextBtn = panel.querySelector<HTMLElement>('button[name="next"]');
+    const prevBtn = panel.querySelector<HTMLElement>('button[name="prev"]');
+    const allBtn = panel.querySelector<HTMLElement>('button[name="select"]');
+    const closeBtn = panel.querySelector<HTMLElement>('button[name="close"]');
+    const replaceInput = panel.querySelector<HTMLElement>('input[name="replace"]');
+    const replaceBtn = panel.querySelector<HTMLElement>('button[name="replace"]');
+    const replaceAllBtn = panel.querySelector<HTMLElement>('button[name="replaceAll"]');
     const labels = [...panel.querySelectorAll<HTMLLabelElement>(':scope > label')];
-    if (labels.length === 0) return;
-    const wrap = document.createElement('div');
-    wrap.className = 'cm-search-flags';
-    for (const label of labels) wrap.appendChild(label);
-    panel.appendChild(wrap);
+
+    const row1 = document.createElement('div');
+    row1.className = 'cm-search-row';
+    for (const el of [findInput, nextBtn, prevBtn, allBtn, closeBtn]) {
+      if (el) row1.appendChild(el);
+    }
+
+    const row2 = document.createElement('div');
+    row2.className = 'cm-search-row';
+    for (const el of [replaceInput, replaceBtn, replaceAllBtn]) {
+      if (el) row2.appendChild(el);
+    }
+    if (labels.length > 0) {
+      const flags = document.createElement('div');
+      flags.className = 'cm-search-flags';
+      for (const label of labels) flags.appendChild(label);
+      row2.appendChild(flags);
+    }
+
+    for (const br of [...panel.querySelectorAll(':scope > br')]) br.remove();
+    panel.prepend(row1, row2);
   };
 
   const openPanel = (focusReplace: boolean): void => {
     openSearchPanel(view);
-    groupSearchFlags();
+    layoutSearchPanel();
     if (!focusReplace) return;
     window.requestAnimationFrame(() => {
       const replaceInput = view.dom.querySelector<HTMLInputElement>('input[name="replace"]');
